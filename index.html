@@ -107,6 +107,7 @@
         <button class="btn" data-act="exhibition">EXHIBITION</button>
         <button class="btn" data-act="versus">2P VERSUS</button>
         <button class="btn" data-act="practice">PRACTICE</button>
+        <button class="btn" data-act="studio">ANIMATION STUDIO</button>
         <button class="btn" data-act="help">HOW TO PLAY</button>
         <button class="btn" data-act="difficulty" id="diffBtn">CPU: NORMAL</button>
       </div>
@@ -188,6 +189,7 @@
 <div id="rotate"><div class="ph">📱</div><div>TURN YOUR PHONE SIDEWAYS<br>TO RUMBLE!</div></div>
 <button id="mute" title="Toggle sound (M)">🔊</button>
 
+<script src="anim-defaults.js"></script>
 <script>
 'use strict';
 // =====================================================================
@@ -261,6 +263,45 @@ const IMG_SRC = {
 };
 function loadImg(k, src) {
   return new Promise(res => { const i = new Image(); i.onload = () => { IMG[k] = i; res(); }; i.onerror = () => res(); i.src = src; });
+}
+
+// ---------------------------------------------------------------------
+//  Move timelines (anim-defaults.js, overridden by the Animation Studio)
+// ---------------------------------------------------------------------
+const STUDIO = /[?&]studio\b/.test(location.search);
+const ANIM_KEY = 'retroRumble.anims';
+let ANIMS = JSON.parse(JSON.stringify(window.RR_ANIM_DEFAULTS || { moves: {} }));
+// apply a studio project: replaces the listed moves, loading any imported images
+function setAnims(data) {
+  if (!data || !data.moves) return;
+  for (const [id, mv] of Object.entries(data.moves)) {
+    if (!mv || !Array.isArray(mv.frames) || !mv.frames.length) continue;
+    for (const fr of mv.frames) if (fr.img && !fr._el) { fr._el = new Image(); fr._el.src = fr.img; fr._rc = {}; }
+    ANIMS.moves[id] = mv;
+  }
+}
+const animMove = id => ANIMS.moves[id];
+function animTotal(id) { const m = animMove(id); return m ? m.frames.reduce((s, f) => s + Math.max(1, f.hold | 0), 0) : 0; }
+function animAt(id, t) {
+  const m = animMove(id); if (!m || !m.frames.length) return null;
+  const tot = animTotal(id); let k = m.loop ? ((t % tot) + tot) % tot : Math.min(t, tot - 1);
+  for (let i = 0; i < m.frames.length; i++) { const h = Math.max(1, m.frames[i].hold | 0); if (k < h) return { fr: m.frames[i], idx: i, id }; k -= h; }
+  return { fr: m.frames[m.frames.length - 1], idx: m.frames.length - 1, id };
+}
+function animHit(id) {
+  const m = animMove(id); if (!m) return null; let t = 0, a = -1, b = -1;
+  for (const f of m.frames) { const h = Math.max(1, f.hold | 0); if (f.hit) { if (a < 0) a = t; b = t + h - 1; } t += h; }
+  return a < 0 ? null : [a, b];
+}
+// fraction of the move at which each slam phase ends
+function animPhases(id) {
+  const m = animMove(id), tot = animTotal(id), out = { scoop: .15, lift: .3, hold: .75 };
+  if (!m || !tot) return out;
+  let t = 0; const end = {};
+  for (const f of m.frames) { t += Math.max(1, f.hold | 0); if (f.phase) end[f.phase] = t / tot; }
+  for (const k of ['scoop', 'lift', 'hold']) if (end[k] != null) out[k] = end[k];
+  out.lift = Math.max(out.lift, out.scoop + .01); out.hold = Math.max(out.hold, out.lift + .01);
+  return out;
 }
 
 // Palette swaps (sprites are indexed-colour pixel art)
@@ -677,14 +718,14 @@ function startStrike(f, o, n) {
   f.setState('strike'); f.combo = n; f.hitDone = false; f.queued = false; f.atkId = ++ATK_ID;
   if (Math.abs(o.y - f.y) < 90) f.faceTo(o);
   f.sta = Math.max(0, f.sta - 4); f.vx = f.face * (n === 2 ? 3 : 1.5); f.vy = 0;
-  f.dur = n === 2 ? 32 : 18; f.act = n === 2 ? [12, 15] : [6, 10];
+  f.dur = n === 2 ? 32 : (animTotal('punch') || 18); f.act = n === 2 ? [12, 15] : (animHit('punch') || [6, 10]);
 }
 // kick: knee chambers (0-9), leg snaps out (9-21), retracts (21-30)
 function startKick(f, o, running) {
   f.setState('kick'); f.hitDone = false; f.atkId = ++ATK_ID; f.running = !!running;
   if (!running && Math.abs(o.y - f.y) < 90) f.faceTo(o);
   f.sta = Math.max(0, f.sta - 5); f.vy = 0; f.vx = running ? f.face * f.walk * 2.2 : f.face * 1;
-  f.dur = 30; f.act = [10, 16]; f.runDir = 0;
+  f.dur = running ? 30 : (animTotal('kick') || 30); f.act = running ? [10, 16] : (animHit('kick') || [10, 16]); f.runDir = 0;
 }
 function startRun(f, dir) {
   f.runDir = dir; f.runBounces = 0; f.face = dir; f.state = 'run'; f.t = 0; SFX.miss();
@@ -927,7 +968,8 @@ function startThrow(w, l, type) {
   w.setState('throw'); l.setState('thrown'); w.vx = w.vy = l.vx = l.vy = 0;
   if (type === 'suplex') w.sta -= 8;
   const ex = w.x + w.face * T.dist;
-  G.thr = { w, l, type, T, sx: l.x, ex, y: l.y };
+  const TT = type === 'slam' && animTotal('slam') ? Object.assign({}, T, { dur: animTotal('slam') }) : T;
+  G.thr = { w, l, type, T: TT, sx: l.x, ex, y: l.y, ph: type === 'slam' ? animPhases('slam') : { scoop: .15, lift: .3, hold: .75 } };
   l.predLie = sign(ex - w.x) || w.face; l.faceDown = false;
   if (type === 'sig') { banner(w.sig + '!', '#ff3b5c', 120, 90, 300); G.slow = 70; w.mom = 0; SFX.cheer(1); hype(25); }
 }
@@ -937,10 +979,11 @@ function updateThrow() {
   if (R.type === 'slam' || R.type === 'sig') {
     // scoop (0-.15) -> up overhead (.15-.3) -> hold it there (.3-.75) -> drive down (.75-1)
     const over = (w.x - R.sx) / ((R.ex - R.sx) || 1);
-    if (p < .15) { const q = ease(p / .15); xp = lerp(0, over * .5, q); l.z = T.h * .45 * q; }
-    else if (p < .3) { const q = ease((p - .15) / .15); xp = lerp(over * .5, over, q); l.z = T.h * (.45 + .55 * q); }
-    else if (p < .75) { xp = over; l.z = T.h + Math.sin((p - .3) * 28) * 4; }
-    else { const q = (p - .75) / .25; xp = lerp(over, 1, q * q); l.z = T.h * (1 - q * q); }
+    const { scoop: a1, lift: a2, hold: a3 } = R.ph;
+    if (p < a1) { const q = ease(p / a1); xp = lerp(0, over * .5, q); l.z = T.h * .45 * q; }
+    else if (p < a2) { const q = ease((p - a1) / (a2 - a1)); xp = lerp(over * .5, over, q); l.z = T.h * (.45 + .55 * q); }
+    else if (p < a3) { xp = over; l.z = T.h + Math.sin((p - a2) * 28) * 4; }
+    else { const q = (p - a3) / (1 - a3); xp = lerp(over, 1, q * q); l.z = T.h * (1 - q * q); }
   } else { xp = ease(p); l.z = T.h * Math.sin(Math.PI * p); }
   l.x = lerp(R.sx, R.ex, xp); l.y = R.y;
   l.rot = -w.face * T.spin * Math.PI * p * (R.type === 'suplex' ? -1 : 1);
@@ -1182,7 +1225,7 @@ function tick() {
   for (const c of ctrls) if (c) c.poll(pads);
   if (G.state === 'fight' || G.state === 'intro' || G.state === 'over') {
     const pc = ctrls[0];
-    if (pc && pc.pressed('pause') && G.state === 'fight') { pause(); return; }
+    if (pc && pc.pressed('pause') && G.state === 'fight' && !STUDIO) { pause(); return; }
   }
   if (!['intro', 'fight', 'over'].includes(G.state)) return;
   updateFX();
@@ -1197,7 +1240,8 @@ function tick() {
   }
   if (G.state === 'over') { G.overT++; if (G.overT === 200) showResults(); }
   const [a, b] = G.f;
-  const I = G.f.map((f, i) => f.ai ? aiIntent(f, other(f)) : (ctrls[i] ? ctrls[i].intent() : blankIntent()));
+  const I = G.f.map((f, i) => f.ai ? aiIntent(f, other(f)) : (STUDIO && i === 0 && G.demo ? demoIntent(f, other(f)) : (ctrls[i] ? ctrls[i].intent() : blankIntent())));
+  if (STUDIO && G.f[1].state === 'idle' && G.f[1].hp < G.f[1].maxHp * .5) G.f[1].hp = G.f[1].maxHp;
   if (G.state === 'over') { I[0] = blankIntent(); I[1] = blankIntent(); }
   updateFighter(a, I[0], b); updateFighter(b, I[1], a);
   if (G.lock) updateLock(I);
@@ -1257,15 +1301,45 @@ function updateFX() {
 // Hand-off between game states and sprite frames. The base sheets (idle/run/punch)
 // are 64x64 grids; the "moves" sheet holds baked poses in 96x96 cells whose ground
 // point is (48, 88) — see tools/build_move_frames.py.
-const MOVES = ['lie', 'lie2', 'kickout', 'sit', 'kneel', 'hurt', 'stagger', 'flyback', 'falling', 'lockup', 'grab', 'lift',
-  'slam', 'bridge', 'lariat', 'guard', 'stompUp', 'stompDown', 'cover', 'dive', 'lieFront', 'crouch', 'flex', 'flex2', 'climb', 'shove',
-  'kneeUp', 'kickOut', 'headbutt', 'ropeLean'];
+const MOVES = window.RR_RIG_FRAMES; // order of the cells in *_moves_spritesheet.png (see anim-defaults.js)
 const MV = Object.fromEntries(MOVES.map((n, i) => [n, i]));
 const PUNCH_SEQ = { jab: [1, 2, 3, 4, 4, 4, 3, 2, 0], hay: [1, 1, 2, 2, 5, 5, 4, 4, 4, 3, 2, 0] };
 const grid = (sheet, cols, col, row) => ({ sheet, cols, col, row });
 const move = (name, mirror, rot = 0) => ({ move: name, mirror, rot });
 
+// turn a timeline frame into something drawPose can paint
+const SHEET_COLS = { idle: 9, run: 8, punch: 6 };
+function framePose(f, a, row) {
+  if (!a) return null;
+  const fr = a.fr, face = f.face;
+  let p;
+  if (fr.img) p = { img: fr, mirror: face };
+  else if (fr.ref && fr.ref.move) p = move(fr.ref.move, face);
+  else if (fr.ref && fr.ref.sheet) p = grid(f.sheets[fr.ref.sheet], SHEET_COLS[fr.ref.sheet] || 9, fr.ref.col | 0, row ?? (f.face < 0 ? 1 : 3));
+  if (p) { p.key = a.id + ':' + a.idx; p.fr = fr; }
+  return p;
+}
 function poseFor(f) {
+  const p = timelinePose(f);
+  return p || poseForOld(f);
+}
+function timelinePose(f) {
+  switch (f.state) {
+    case 'idle': return framePose(f, animAt('idle', f.animT));
+    case 'walk': {
+      const a = animAt('walk', f.animT);
+      // the built-in sheets have front/back rows for walking up and down the ring
+      return framePose(f, a, a && !a.fr.img && f.dirRow != null ? f.dirRow : null);
+    }
+    case 'run': return framePose(f, animAt('run', f.animT));
+    case 'strike': return f.combo === 2 ? null : framePose(f, animAt('punch', f.t));
+    case 'kick': return f.running ? null : framePose(f, animAt('kick', f.t));
+    case 'lockup': return framePose(f, animAt('tieup', G.frame + f.side * 9));
+    case 'throw': return G.thr && G.thr.type === 'slam' ? framePose(f, animAt('slam', G.thr.l.t)) : null;
+  }
+  return null;
+}
+function poseForOld(f) {
   const S = f.sheets, rowF = f.face < 0 ? 1 : 3, face = f.face;
   const lieMirror = f.faceDown ? (f.lieDir || 1) : -(f.lieDir || 1);
   const lie = f.faceDown ? 'lieFront' : 'lie';
@@ -1294,7 +1368,7 @@ function poseFor(f) {
       // body travels from upright to flat; the signature move adds full spins
       const R = G.thr, p = R ? Math.min(1, f.t / R.T.dur) : 1;
       let rot = Math.PI / 2 * (1 - ease(p));
-      if (R && (R.type === 'slam' || R.type === 'sig')) rot = Math.PI / 2 * Math.max(0, 1 - p / .3);
+      if (R && (R.type === 'slam' || R.type === 'sig')) rot = Math.PI / 2 * Math.max(0, 1 - p / (R.ph ? R.ph.lift : .3));
       if (R && R.type === 'sig') rot += Math.PI * 4 * ease(p);
       return move('lie', -(f.predLie || 1), rot);
     }
@@ -1329,6 +1403,12 @@ function poseFor(f) {
 // --- per-fighter animation state (springs, trails, hops) updated once per sim tick
 function animUpdate(f) {
   const a = f.anim || (f.anim = { sq: 0, sqV: 0, lean: 0, trail: [], last: '', hop: 0 });
+  const tp = timelinePose(f);
+  if (tp && tp.key !== a.evKey) {
+    a.evKey = tp.key;
+    if (tp.fr.shake) shake(+tp.fr.shake);
+    if (tp.fr.sfx && SFX[tp.fr.sfx] && tp.fr.sfx !== 'miss') SFX[tp.fr.sfx](false);
+  } else if (!tp) a.evKey = '';
   if (f.state !== a.last) {
     if (f.state === 'hurt' || f.state === 'dizzy') a.sqV += .16;
     if (f.state === 'strike' || f.state === 'lariat' || f.state === 'kick') a.sqV -= .1;
@@ -1371,7 +1451,20 @@ function drawPose(f, pose, x, y, z, lean, alpha, tint) {
   const sq = clamp(a.sq || 0, -.25, .25);
   ctx.scale(1 + sq, 1 - sq);
   const paint = () => {
-    if (pose.move) {
+    if (pose.img) {
+      const fr = pose.img, el = fr._el; if (!el || !el.complete || !el.naturalWidth) return;
+      const key = f.def.base + JSON.stringify(f.def.colors || {});
+      let c = fr._rc[key];
+      if (!c) {
+        // imported art is drawn as the Rookie; other wrestlers get a palette swap of it
+        const opts = f.def.base === 'p' ? f.def.colors : Object.assign({ trunks: '#ab1e1e', hair: '#1c2222' }, f.def.colors || {});
+        c = fr._rc[key] = recolor(el, 'p', opts);
+      }
+      const [ax, ay] = fr.anchor || [c.width / 2, c.height];
+      ctx.save(); ctx.scale(pose.mirror || 1, 1);
+      ctx.drawImage(c, -ax * SC, -ay * SC, c.width * SC, c.height * SC);
+      ctx.restore();
+    } else if (pose.move) {
       const sh = f.sheets.moves; if (!sh) return;
       const i = MV[pose.move], cs = 96 * SC * (FRAME / 64);
       ctx.save(); ctx.scale(pose.mirror || 1, 1);
@@ -1692,6 +1785,7 @@ function act(a, el) {
     case 'fight': startArcadeMatch(); break;
     case 'exhibition': G.mode = 'exhibition'; showSelect(); break;
     case 'practice': G.mode = 'practice'; showSelect(); break;
+    case 'studio': location.href = 'studio.html'; break;
     case 'versus': G.mode = 'versus'; G.opponentIdx = 0; setupMatch(PLAYER_DEF, PLAYER_DEF.stats, RIVAL_DEF, RIVAL_DEF.stats, false); break;
     case 'help': helpReturn = 'scr-menu'; showScreen('scr-help'); break;
     case 'help2': helpReturn = 'scr-pause'; showScreen('scr-help'); break;
@@ -1805,11 +1899,63 @@ function showResults() {
   try { music = new Audio('game_music.mp4'); music.preload = 'auto'; sPunch = new Audio('punch.mp3'); sMiss = new Audio('miss.mp3'); } catch (e) {}
   setSound(save.sound);
   if (G.diff == null || !DIFF[G.diff]) G.diff = 1;
-  G.state = 'title'; showScreen('scr-title');
+  // studio animations: an anims.json next to the game, then any set applied from the studio in this browser
+  if (!STUDIO) {
+    try { const r = await fetch('anims.json', { cache: 'no-store' }); if (r.ok) setAnims(await r.json()); } catch (e) {}
+    try { const j = localStorage.getItem(ANIM_KEY); if (j) setAnims(JSON.parse(j)); } catch (e) {}
+  }
+  if (STUDIO) startStudioPreview();
+  else { G.state = 'title'; showScreen('scr-title'); }
   requestAnimationFrame(loop);
 })();
+
+// ---------------------------------------------------------------------
+//  Studio preview: studio.html embeds the game as ?studio and drives it
+// ---------------------------------------------------------------------
+function startStudioPreview() {
+  G.mode = 'practice'; save.sound = false;
+  setupMatch(PLAYER_DEF, PLAYER_DEF.stats, ROSTER[0], ROSTER[0].stats, false);
+  G.introT = 149; G.demo = 'punch'; G.studioMan = false;
+  addEventListener('message', e => {
+    const m = e.data || {};
+    if (m.type === 'anims') setAnims(m.data);
+    if (m.type === 'demo') { G.demo = m.move; G.studioMan = !m.move; resetStudioRing(); }
+  });
+  try { parent.postMessage({ type: 'rr-ready' }, '*'); } catch (e) {}
+}
+function resetStudioRing() {
+  const [a, b] = G.f; G.lock = G.thr = G.pin = null;
+  for (const f of [a, b]) { f.setState('idle'); f.runDir = 0; f.vx = f.vy = 0; f.z = 0; f.rot = 0; f.hp = f.maxHp; f.invuln = 0; }
+  a.x = 820; b.x = 1120; a.y = b.y = 640; a.face = 1; b.face = -1; G.lockCD = 20; G.time = MATCH_TIME;
+}
+// the player's inputs while the studio shows a move on loop
+function demoIntent(f, o) {
+  const I = blankIntent(), dx = o.x - f.x, gap = Math.abs(dx), m = f.mem;
+  m.dT = (m.dT || 0) + 1;
+  const go = (tx, ty) => { const ex = tx - f.x, ey = ty - f.y; I.mx = Math.abs(ex) > 10 ? clamp(ex / 50, -1, 1) : 0; I.my = Math.abs(ey) > 8 ? clamp(ey / 30, -1, 1) : 0; return Math.abs(ex) <= 10 && Math.abs(ey) <= 8; };
+  if (o.state === 'down' || o.state === 'getup') { go(o.x - 260, o.y); return I; }
+  const free = f.state === 'idle' || f.state === 'walk';
+  switch (G.demo) {
+    case 'idle': break;
+    case 'walk': go(m.dT % 240 < 120 ? 560 : 900, 640 + (m.dT % 480 < 240 ? 0 : 60)); break;
+    case 'punch': if (go(o.x - 108, o.y) && free && m.dT % 34 === 0) I.strikeP = true; break;
+    case 'kick': if (go(o.x - 128, o.y) && free && m.dT % 46 === 0) I.kickP = true; break;
+    case 'run':
+      if (f.state === 'run' || f.state === 'ropes') break;
+      if (go(900, 640) && free && m.dT % 50 === 0) { I.runP = true; I.mx = -1; }
+      break;
+    case 'tieup': case 'slam':
+      if (f.state === 'lockup' && G.lock) {
+        if (G.demo === 'slam' && Math.abs(G.lock.pos - .5) < LOCK_ZONE * .6 && G.lock.t > 30) { I.strikeP = true; I.my = -1; }
+        break;
+      }
+      if (free) { I.mx = sign(dx) || 1; if (gap > 300) go(o.x - 120, o.y); }
+      break;
+  }
+  return I;
+}
 // handy for debugging from the console
-window.RR = { G, ROSTER, save, tick, aiIntent, setupMatch, PLAYER_DEF, startThrow, knockDown, startPin, startClimb, nearestCorner, startLariat };
+window.RR = { G, ROSTER, save, tick, setAnims, animAt, animTotal, get ANIMS() { return ANIMS; }, aiIntent, setupMatch, PLAYER_DEF, startThrow, knockDown, startPin, startClimb, nearestCorner, startLariat };
 </script>
 </body>
 </html>

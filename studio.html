@@ -1,0 +1,660 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Retro Rumble Animation Studio</title>
+<meta name="claude:search" content="A sprite animation studio for the Retro Rumble wrestling game. Drop in pixel-art frames for each move, clean them up automatically, set the timing on a timeline and watch the move play live in the real game ring. Dark arcade-style editor with onion skinning, hit frames and pose-guide export for image generators.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0d1020;--panel:#161b30;--panel2:#1e2540;--line:#2c3558;--ink:#e9ecf7;--dim:#8c94b8;--gold:#ffe14d;--cyan:#3bd8ff;--red:#ff3b5c;--green:#58e07a}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 Inter,system-ui,sans-serif;overflow:hidden}
+h1,h2,.px{font-family:'Press Start 2P',monospace;font-weight:400;letter-spacing:0}
+h1{font-size:13px;margin:0;color:var(--gold);white-space:nowrap}
+h2{font-size:10px;margin:0 0 10px;color:var(--cyan)}
+button,select,input{font:inherit;color:var(--ink)}
+button{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:7px 11px;cursor:pointer;min-height:34px}
+button:hover{border-color:var(--cyan)}
+button.on{background:var(--cyan);color:#06111c;border-color:var(--cyan)}
+button.gold{background:var(--gold);color:#1a1400;border-color:var(--gold);font-weight:600}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
+select,input[type=number],input[type=text]{background:#0b0e1c;border:1px solid var(--line);border-radius:6px;padding:6px 8px;min-height:34px}
+input[type=number]{width:72px}
+label{display:flex;align-items:center;gap:8px;color:var(--dim)}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#app{display:grid;height:100vh;grid-template-columns:210px minmax(0,1fr) 470px;grid-template-rows:52px minmax(0,1fr)}
+header{grid-column:1/-1;display:flex;align-items:center;gap:10px;padding:0 14px;background:#0a0d1a;border-bottom:1px solid var(--line)}
+header .sp{flex:1}
+aside,#right{background:var(--panel);overflow:auto}
+aside{border-right:1px solid var(--line);padding:12px}
+#right{border-left:1px solid var(--line);padding:12px;display:flex;flex-direction:column;gap:14px}
+.mv{display:flex;gap:10px;align-items:center;padding:8px;border-radius:8px;cursor:pointer;border:1px solid transparent;margin-bottom:6px}
+.mv:hover{background:var(--panel2)}
+.mv.sel{background:var(--panel2);border-color:var(--gold)}
+.mv canvas{background:#0b0e1c;border-radius:6px;flex:none}
+.mv b{display:block;font-weight:600}
+.mv small{color:var(--dim)}
+main{display:flex;flex-direction:column;min-height:0}
+#bar{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:8px 12px;border-bottom:1px solid var(--line);background:var(--panel)}
+#edwrap{flex:1;min-height:0;position:relative;background:#090b16}
+#ed{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated;cursor:crosshair}
+#info{position:absolute;left:12px;top:10px;color:var(--dim);font-size:12px;pointer-events:none}
+#tlwrap{border-top:1px solid var(--line);background:var(--panel);padding:10px 12px}
+#tlhead{display:flex;justify-content:space-between;color:var(--dim);font-size:12px;margin-bottom:6px}
+#tl{display:flex;gap:6px;overflow-x:auto;padding-bottom:6px;min-height:132px;align-items:stretch}
+.card{flex:none;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:6px;display:flex;flex-direction:column;gap:4px;cursor:pointer;position:relative}
+.card.sel{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold)}
+.card.play{background:#2b3560}
+.card canvas{background:#0b0e1c;border-radius:4px;align-self:center}
+.card .meta{display:flex;justify-content:space-between;font-size:11px;color:var(--dim);gap:4px}
+.card .tag{font-size:10px;padding:0 4px;border-radius:3px;background:var(--red);color:#fff}
+.card .tag.ph{background:var(--cyan);color:#06111c}
+.card.drop{outline:2px dashed var(--gold)}
+.box{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:12px}
+#pv{width:100%;aspect-ratio:16/9;border:0;border-radius:8px;background:#000;display:block}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px 10px}
+#drop{border:2px dashed var(--line);border-radius:10px;padding:16px;text-align:center;color:var(--dim);cursor:pointer}
+#drop.over{border-color:var(--gold);color:var(--gold)}
+#imp{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+#imp canvas{background:#0b0e1c;border-radius:4px;border:1px solid var(--line)}
+.note{color:var(--dim);font-size:12px;margin:6px 0 0}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--gold);color:#1a1400;padding:10px 16px;border-radius:8px;font-weight:600;opacity:0;transition:opacity .2s;pointer-events:none;z-index:9}
+#toast.on{opacity:1}
+dialog{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:12px;max-width:min(1100px,94vw);padding:16px}
+dialog::backdrop{background:rgba(0,0,0,.7)}
+dialog img{max-width:100%;image-rendering:pixelated;background:#fff;border-radius:6px}
+@media (max-width:1100px){#app{grid-template-columns:180px minmax(0,1fr);grid-template-rows:52px minmax(0,1fr) auto}#right{grid-column:1/-1;max-height:45vh}body{overflow:auto}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>RETRO RUMBLE · ANIMATION STUDIO</h1>
+    <span class="sp"></span>
+    <button id="undo" title="Undo (Ctrl+Z)">Undo</button>
+    <button id="open">Open project</button>
+    <button id="save">Save project</button>
+    <button id="copy">Copy JSON</button>
+    <button id="guides">Pose guides</button>
+    <button id="apply" class="gold">Apply to game</button>
+    <a href="index.html" style="color:var(--cyan)">Back to game</a>
+    <input type="file" id="openFile" accept=".json,application/json" hidden>
+  </header>
+
+  <aside>
+    <h2>MOVES</h2>
+    <div id="moves"></div>
+    <p class="note">Each move is a timeline of frames. Holds are game ticks (42 a second). Gold-bordered cards are the frame you're editing.</p>
+  </aside>
+
+  <main>
+    <div id="bar">
+      <button id="play" title="Play / pause (Space)">▶ Play</button>
+      <button id="prev" title="Previous frame (←)">◀</button>
+      <button id="next" title="Next frame (→)">▶</button>
+      <select id="speed" title="Playback speed"><option value="1">1×</option><option value=".5">½×</option><option value=".25">¼×</option></select>
+      <button id="onion" class="on" title="Show the previous (red) and next (blue) frames">Onion skin</button>
+      <button id="refg" class="on" title="Faint standing pose for scale">Size guide</button>
+      <span style="width:10px"></span>
+      <span style="color:var(--dim)">Click sets:</span>
+      <button id="mAnchor" class="on" title="Click where the feet meet the ground">Feet</button>
+      <button id="mHit" title="Click the fist or boot">Hit point</button>
+      <span style="flex:1"></span>
+      <label>Zoom <input type="range" id="zoom" min="2" max="10" value="5"></label>
+    </div>
+    <div id="edwrap"><canvas id="ed"></canvas><div id="info"></div></div>
+    <div id="tlwrap">
+      <div id="tlhead"><span id="tlname"></span><span id="tltime"></span></div>
+      <div id="tl"></div>
+    </div>
+  </main>
+
+  <div id="right">
+    <div>
+      <h2>LIVE IN THE RING</h2>
+      <iframe id="pv" src="index.html?studio=1" title="Live game preview"></iframe>
+      <div class="row" style="margin-top:8px">
+        <button id="pvLoop" class="on">Loop this move</button>
+        <button id="pvMan">I'll play</button>
+        <span class="note" style="margin:0">“I'll play”: click the ring, then arrows · Ctrl · Alt</span>
+      </div>
+    </div>
+
+    <div class="box" id="insp">
+      <h2>FRAME</h2>
+      <div class="grid2">
+        <label>Hold <input type="number" id="fHold" min="1" max="120"></label>
+        <label><input type="checkbox" id="fHit"> Hit can land</label>
+        <label>Shake <input type="number" id="fShake" min="0" max="30"></label>
+        <label>Sound <select id="fSfx"><option value="">—</option><option>hit</option><option>thud</option><option>grab</option><option>rope</option></select></label>
+        <label id="phWrap">Slam phase <select id="fPhase"><option value="">—</option><option>scoop</option><option>lift</option><option>hold</option><option>drop</option></select></label>
+        <label>Source <span id="fSrc" style="color:var(--ink)"></span></label>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <button id="fDup">Duplicate</button>
+        <button id="fLeft">Move ←</button>
+        <button id="fRight">Move →</button>
+        <button id="fDel">Delete</button>
+        <button id="mvReset">Reset move</button>
+      </div>
+    </div>
+
+    <div class="box">
+      <h2>IMPORT FRAMES</h2>
+      <div id="drop">Drop PNG / JPG / WebP frames or a sprite sheet here, or click to choose.<br><small>Frames should face right.</small></div>
+      <input type="file" id="files" accept="image/*" multiple hidden>
+      <div class="grid2" style="margin-top:10px">
+        <label><input type="checkbox" id="oBg" checked> Remove background</label>
+        <label>Tolerance <input type="number" id="oTol" value="40" min="0" max="200"></label>
+        <label><input type="checkbox" id="oGrid" checked> Snap to pixel grid</label>
+        <label>Pixel size <input type="number" id="oK" value="0" min="0" max="32" title="0 = detect automatically"></label>
+        <label><input type="checkbox" id="oPal" checked> Lock to sprite palette</label>
+        <label><input type="checkbox" id="oFlip"> Flip (art faces left)</label>
+        <label>Split <select id="oSplit"><option value="gaps">Auto by gaps</option><option value="none">One frame per file</option><option value="grid">Grid</option></select></label>
+        <label id="gridWrap" hidden>Cols×rows <input type="number" id="oCols" value="4" min="1" max="32" style="width:56px"><input type="number" id="oRows" value="1" min="1" max="16" style="width:56px"></label>
+        <label><input type="checkbox" id="oFit" checked> Tallest = standing height</label>
+        <label>Height px <input type="number" id="oH" value="56" min="8" max="200"></label>
+      </div>
+      <div id="imp"></div>
+      <p class="note" id="impNote"></p>
+      <div class="row" style="margin-top:8px">
+        <button id="impAdd" disabled>Insert after selected</button>
+        <button id="impRep" disabled>Replace all frames</button>
+        <button id="impClear" disabled>Clear</button>
+      </div>
+    </div>
+  </div>
+</div>
+<div id="toast"></div>
+<dialog id="dlg">
+  <div class="row" style="justify-content:space-between;margin-bottom:10px">
+    <h2 style="margin:0">POSE GUIDES</h2>
+    <div class="row">
+      <label>Style <select id="gStyle"><option value="sil">Silhouette</option><option value="spr">Sprite</option></select></label>
+      <label>Moves <select id="gWhich"><option value="one">This move</option><option value="all">All moves</option></select></label>
+      <button id="gDl" class="gold">Download PNGs</button>
+      <button id="gClose">Close</button>
+    </div>
+  </div>
+  <p class="note" style="margin:0 0 10px">One 512×512 image per frame, wrestler facing right, feet on the same ground line, standing height fixed. Feed them to your image tool (for example as a ControlNet pose or reference image) so each generated frame comes back in pose and to scale. If the download is blocked, right-click the sheet to save it.</p>
+  <img id="gSheet" alt="Pose guide sheet">
+</dialog>
+
+<script src="anim-defaults.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const HZ = (window.RR_ANIM_DEFAULTS && RR_ANIM_DEFAULTS.hz) || 42;
+const RIG = window.RR_RIG_FRAMES || [];
+const STORE = 'retroRumble.studio', GAME_KEY = 'retroRumble.anims';
+const clone = o => JSON.parse(JSON.stringify(o, (k, v) => k[0] === '_' ? undefined : v));
+const toast = t => { const e = $('toast'); e.textContent = t; e.classList.add('on'); clearTimeout(toast.h); toast.h = setTimeout(() => e.classList.remove('on'), 2200); };
+
+// ---------------------------------------------------------------- sprite sheets
+const SHEETS = {}, SRC = { idle: 'player_spritesheet.png', run: 'player_run_spritesheet.png', punch: 'player_punch_spritesheet.png', moves: 'player_moves_spritesheet.png' };
+const COLS = { idle: 9, run: 8, punch: 6 };
+let PALETTE = [], REF_H = 56, pixelsOK = true;
+function loadImage(src) { return new Promise(r => { const i = new Image(); i.onload = () => r(i); i.onerror = () => r(null); i.src = src; }); }
+function toCanvas(img) { const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; c.getContext('2d').drawImage(img, 0, 0); return c; }
+async function loadSheets() {
+  for (const [k, s] of Object.entries(SRC)) {
+    const img = await loadImage(s); if (!img) continue;
+    const c = toCanvas(img);
+    try { // strip the baked-in drop shadows like the game does
+      const x = c.getContext('2d'), d = x.getImageData(0, 0, c.width, c.height);
+      for (let i = 3; i < d.data.length; i += 4) if (d.data[i] < 255) d.data[i] = 0;
+      x.putImageData(d, 0, 0);
+    } catch (e) { pixelsOK = false; }
+    SHEETS[k] = c;
+  }
+  // palette = every colour used by the Rookie's sheets
+  try {
+    const set = new Set();
+    for (const c of Object.values(SHEETS)) { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+      for (let i = 0; i < d.length; i += 4) if (d[i + 3]) set.add((d[i] << 16) | (d[i + 1] << 8) | d[i + 2]); }
+    PALETTE = [...set].map(v => [v >> 16, (v >> 8) & 255, v & 255]);
+    const f = frameArt({ ref: { sheet: 'idle', col: 0 } }), b = bbox(f.c.getContext('2d').getImageData(0, 0, f.c.width, f.c.height));
+    if (b) REF_H = b.h;
+  } catch (e) { pixelsOK = false; }
+  $('oH').value = REF_H;
+}
+
+// Every frame resolves to { c: canvas, ax, ay } in sprite pixels, facing right, (ax, ay) = ground point
+const artCache = new WeakMap();
+function frameArt(fr) {
+  if (fr.img) {
+    if (!fr._el) { fr._el = new Image(); fr._el.onload = () => { redrawAll(); }; fr._el.src = fr.img; }
+    const el = fr._el; if (!el.complete || !el.naturalWidth) return null;
+    const [ax, ay] = fr.anchor || [el.width / 2, el.height];
+    return { c: el, ax, ay, w: el.width, h: el.height };
+  }
+  const r = fr.ref || {};
+  if (r.move) {
+    const i = RIG.indexOf(r.move), sh = SHEETS.moves; if (i < 0 || !sh) return null;
+    const c = document.createElement('canvas'); c.width = c.height = 96; c.getContext('2d').drawImage(sh, i * 96, 0, 96, 96, 0, 0, 96, 96);
+    return { c, ax: 48, ay: 88, w: 96, h: 96 };
+  }
+  const sh = SHEETS[r.sheet]; if (!sh) return null;
+  const fw = sh.width / (COLS[r.sheet] || 9), fh = sh.height / 4;
+  const c = document.createElement('canvas'); c.width = fw; c.height = fh; c.getContext('2d').drawImage(sh, (r.col | 0) * fw, 3 * fh, fw, fh, 0, 0, fw, fh);
+  return { c, ax: fw / 2, ay: fh * 58 / 64, w: fw, h: fh };
+}
+const artFor = fr => { if (fr.img) return frameArt(fr); let a = artCache.get(fr); if (!a) { a = frameArt(fr); if (a) artCache.set(fr, a); } return a; };
+const srcLabel = fr => fr.img ? 'imported' : fr.ref.move ? 'rig: ' + fr.ref.move : `${fr.ref.sheet} sheet #${fr.ref.col}`;
+
+// ---------------------------------------------------------------- project + history
+const DEFAULTS = clone(window.RR_ANIM_DEFAULTS);
+let P = clone(DEFAULTS);
+try { const s = localStorage.getItem(STORE); if (s) { const j = JSON.parse(s); for (const k in j.moves) if (P.moves[k]) P.moves[k] = j.moves[k]; } } catch (e) {}
+let cur = 'punch', sel = 0, hist = [];
+const mv = () => P.moves[cur];
+function commit() {
+  hist.push(JSON.stringify(clone(P))); if (hist.length > 60) hist.shift();
+}
+function changed() {
+  try { localStorage.setItem(STORE, JSON.stringify(clone(P))); } catch (e) { toast('Browser storage is full: save the project to a file'); }
+  redrawAll(); sendPreview();
+}
+function undo() {
+  if (!hist.length) return toast('Nothing to undo');
+  P = JSON.parse(hist.pop()); sel = Math.min(sel, mv().frames.length - 1); changed();
+}
+const total = m => m.frames.reduce((s, f) => s + Math.max(1, f.hold | 0), 0);
+
+// ---------------------------------------------------------------- move list
+function drawThumb(cv, fr, size) {
+  const x = cv.getContext('2d'); x.imageSmoothingEnabled = false; x.clearRect(0, 0, cv.width, cv.height);
+  const a = fr && artFor(fr); if (!a) return;
+  const z = Math.min(size / Math.max(REF_H * 1.25, 1), 3);
+  x.drawImage(a.c, cv.width / 2 - a.ax * z, cv.height - 4 - a.ay * z, a.w * z, a.h * z);
+}
+function renderMoves() {
+  const box = $('moves'); box.innerHTML = '';
+  for (const [id, m] of Object.entries(P.moves)) {
+    const d = document.createElement('div'); d.className = 'mv' + (id === cur ? ' sel' : '');
+    const cv = document.createElement('canvas'); cv.width = 44; cv.height = 44;
+    const t = document.createElement('div');
+    const b = document.createElement('b'); b.textContent = m.name || id;
+    const sm = document.createElement('small'); sm.textContent = `${m.frames.length} frames · ${(total(m) / HZ).toFixed(2)}s${m.frames.some(f => f.img) ? ' · new art' : ''}`;
+    t.append(b, sm); d.append(cv, t); box.append(d);
+    drawThumb(cv, m.frames[0], 40);
+    d.onclick = () => { cur = id; sel = 0; playT = 0; redrawAll(); sendPreview(); };
+  }
+}
+
+// ---------------------------------------------------------------- timeline
+let dragFrom = -1;
+function renderTimeline() {
+  const m = mv(), tl = $('tl'); tl.innerHTML = '';
+  $('tlname').textContent = `${m.name || cur} — ${m.loop ? 'loops' : 'plays once'}`;
+  $('tltime').textContent = `${total(m)} ticks · ${(total(m) / HZ).toFixed(2)}s`;
+  m.frames.forEach((fr, i) => {
+    const c = document.createElement('div'); c.className = 'card' + (i === sel ? ' sel' : ''); c.draggable = true;
+    const w = Math.min(260, 74 + Math.max(1, fr.hold | 0) * 7); c.style.width = w + 'px';
+    const cv = document.createElement('canvas'); cv.width = 64; cv.height = 72;
+    const meta = document.createElement('div'); meta.className = 'meta';
+    const n = document.createElement('span'); n.textContent = '#' + (i + 1);
+    const h = document.createElement('span'); h.textContent = (fr.hold | 0) + 't';
+    meta.append(n);
+    if (fr.hit) { const t = document.createElement('span'); t.className = 'tag'; t.textContent = 'HIT'; meta.append(t); }
+    if (fr.phase) { const t = document.createElement('span'); t.className = 'tag ph'; t.textContent = fr.phase; meta.append(t); }
+    meta.append(h); c.append(cv, meta); tl.append(c);
+    drawThumb(cv, fr, 60);
+    c.onclick = () => { sel = i; playing && stop(); redrawAll(); };
+    c.ondragstart = e => { dragFrom = i; e.dataTransfer.effectAllowed = 'move'; };
+    c.ondragover = e => { e.preventDefault(); c.classList.add('drop'); };
+    c.ondragleave = () => c.classList.remove('drop');
+    c.ondrop = e => { e.preventDefault(); c.classList.remove('drop'); if (dragFrom < 0 || dragFrom === i) return;
+      commit(); const [f] = m.frames.splice(dragFrom, 1); m.frames.splice(i, 0, f); sel = i; dragFrom = -1; changed(); };
+  });
+}
+
+// ---------------------------------------------------------------- inspector
+function renderInspector() {
+  const fr = mv().frames[sel]; if (!fr) return;
+  $('fHold').value = fr.hold | 0; $('fHit').checked = !!fr.hit; $('fShake').value = fr.shake | 0;
+  $('fSfx').value = fr.sfx || ''; $('fPhase').value = fr.phase || ''; $('fSrc').textContent = srcLabel(fr);
+  $('phWrap').style.display = cur === 'slam' ? '' : 'none';
+}
+const edit = fn => { const fr = mv().frames[sel]; if (!fr) return; commit(); fn(fr); changed(); };
+$('fHold').onchange = e => edit(f => f.hold = Math.max(1, Math.min(120, +e.target.value | 0)));
+$('fHit').onchange = e => edit(f => { if (e.target.checked) f.hit = true; else delete f.hit; });
+$('fShake').onchange = e => edit(f => { const v = +e.target.value | 0; if (v) f.shake = v; else delete f.shake; });
+$('fSfx').onchange = e => edit(f => { if (e.target.value) f.sfx = e.target.value; else delete f.sfx; });
+$('fPhase').onchange = e => edit(f => { if (e.target.value) f.phase = e.target.value; else delete f.phase; });
+$('fDup').onclick = () => { const m = mv(); if (!m.frames[sel]) return; commit(); const c = clone(m.frames[sel]); m.frames.splice(sel + 1, 0, c); sel++; changed(); };
+$('fDel').onclick = () => { const m = mv(); if (m.frames.length <= 1) return toast('A move needs at least one frame'); commit(); m.frames.splice(sel, 1); sel = Math.min(sel, m.frames.length - 1); changed(); };
+const shift = d => { const m = mv(), j = sel + d; if (j < 0 || j >= m.frames.length) return; commit(); [m.frames[sel], m.frames[j]] = [m.frames[j], m.frames[sel]]; sel = j; changed(); };
+$('fLeft').onclick = () => shift(-1); $('fRight').onclick = () => shift(1);
+$('mvReset').onclick = () => { if (!DEFAULTS.moves[cur]) return; commit(); P.moves[cur] = clone(DEFAULTS.moves[cur]); sel = 0; changed(); toast('Move reset to the built-in frames'); };
+
+// ---------------------------------------------------------------- editor canvas
+const ed = $('ed'); let mode = 'anchor', onion = true, refGuide = true, playing = false, playT = 0, lastT = 0;
+function tinted(a, col) {
+  const c = document.createElement('canvas'); c.width = a.w; c.height = a.h; const x = c.getContext('2d');
+  x.drawImage(a.c, 0, 0); x.globalCompositeOperation = 'source-atop'; x.fillStyle = col; x.fillRect(0, 0, a.w, a.h); return c;
+}
+function geom() {
+  const r = ed.getBoundingClientRect(), dpr = devicePixelRatio || 1;
+  if (ed.width !== Math.round(r.width * dpr) || ed.height !== Math.round(r.height * dpr)) { ed.width = Math.round(r.width * dpr); ed.height = Math.round(r.height * dpr); }
+  const z = +$('zoom').value * dpr;
+  return { z, gx: ed.width / 2, gy: ed.height * .8, dpr };
+}
+function frameAtTime(m, t) { let k = t % total(m); for (let i = 0; i < m.frames.length; i++) { const h = Math.max(1, m.frames[i].hold | 0); if (k < h) return i; k -= h; } return 0; }
+function drawEditor() {
+  const { z, gx, gy, dpr } = geom(), x = ed.getContext('2d'), m = mv();
+  x.imageSmoothingEnabled = false; x.clearRect(0, 0, ed.width, ed.height);
+  // checker + ground
+  const s = 8 * z; x.fillStyle = '#0c0f1e'; x.fillRect(0, 0, ed.width, ed.height); x.fillStyle = '#10142a';
+  for (let yy = 0; yy < ed.height; yy += s) for (let xx = (Math.floor(yy / s) % 2) * s; xx < ed.width; xx += s * 2) x.fillRect(xx, yy, s, s);
+  x.fillStyle = 'rgba(88,224,122,.35)'; x.fillRect(0, gy, ed.width, 2 * dpr);
+  x.fillStyle = 'rgba(255,255,255,.08)'; x.fillRect(gx - dpr / 2, 0, dpr, ed.height);
+  const i = playing ? frameAtTime(m, Math.floor(playT)) : sel, fr = m.frames[i]; if (!fr) return;
+  const put = (a, img, alpha) => { x.globalAlpha = alpha; x.drawImage(img || a.c, gx - a.ax * z, gy - a.ay * z, a.w * z, a.h * z); x.globalAlpha = 1; };
+  if (refGuide) { const r = artFor({ ref: { sheet: 'idle', col: 0 } }); if (r) put(r, tinted(r, '#3bd8ff'), .12); }
+  if (onion && !playing && m.frames.length > 1) {
+    const pa = artFor(m.frames[(i - 1 + m.frames.length) % m.frames.length]), na = artFor(m.frames[(i + 1) % m.frames.length]);
+    if (pa) put(pa, tinted(pa, '#ff3b5c'), .3); if (na) put(na, tinted(na, '#3bd8ff'), .3);
+  }
+  const a = artFor(fr); if (!a) return;
+  put(a, null, 1);
+  // ground point and hit point
+  x.strokeStyle = '#58e07a'; x.lineWidth = 2 * dpr; x.beginPath(); x.moveTo(gx - 10 * dpr, gy); x.lineTo(gx + 10 * dpr, gy); x.moveTo(gx, gy - 10 * dpr); x.lineTo(gx, gy + 10 * dpr); x.stroke();
+  if (fr.hitPt) { const hx = gx + (fr.hitPt[0] - a.ax) * z, hy = gy + (fr.hitPt[1] - a.ay) * z;
+    x.strokeStyle = '#ff3b5c'; x.beginPath(); x.arc(hx, hy, 9 * dpr, 0, Math.PI * 2); x.stroke(); }
+  let t0 = 0; for (let k = 0; k < i; k++) t0 += Math.max(1, m.frames[k].hold | 0);
+  $('info').textContent = `Frame ${i + 1}/${m.frames.length} · ticks ${t0}–${t0 + Math.max(1, fr.hold | 0) - 1} of ${total(m)} · ${srcLabel(fr)}${fr.img ? '' : ' (built-in, feet fixed)'}`;
+  document.querySelectorAll('.card').forEach((c, k) => c.classList.toggle('play', playing && k === i));
+}
+ed.addEventListener('click', e => {
+  const fr = mv().frames[sel]; if (!fr || playing) return;
+  const a = artFor(fr); if (!a) return;
+  const { z, gx, gy, dpr } = geom(), r = ed.getBoundingClientRect();
+  const cx = (e.clientX - r.left) * dpr, cy = (e.clientY - r.top) * dpr;
+  const px = a.ax + (cx - gx) / z, py = a.ay + (cy - gy) / z;
+  if (mode === 'anchor') {
+    if (!fr.img) return toast('Built-in frames already sit on the ground. Feet can be set on imported frames.');
+    commit(); fr.anchor = [Math.round(px * 2) / 2, Math.round(py)];
+    if (fr.hitPt) fr.hitPt = fr.hitPt; changed();
+  } else { commit(); fr.hitPt = [Math.round(px), Math.round(py)]; changed(); }
+});
+const setMode = m => { mode = m; $('mAnchor').classList.toggle('on', m === 'anchor'); $('mHit').classList.toggle('on', m === 'hit'); };
+$('mAnchor').onclick = () => setMode('anchor'); $('mHit').onclick = () => setMode('hit');
+$('onion').onclick = () => { onion = !onion; $('onion').classList.toggle('on', onion); drawEditor(); };
+$('refg').onclick = () => { refGuide = !refGuide; $('refg').classList.toggle('on', refGuide); drawEditor(); };
+$('zoom').oninput = drawEditor;
+function stop() { playing = false; $('play').textContent = '▶ Play'; drawEditor(); }
+$('play').onclick = () => { if (playing) return stop(); playing = true; playT = 0; lastT = performance.now(); $('play').textContent = '❚❚ Pause'; requestAnimationFrame(step); };
+function step(now) {
+  if (!playing) return;
+  playT += (now - lastT) / 1000 * HZ * +$('speed').value; lastT = now;
+  drawEditor(); requestAnimationFrame(step);
+}
+$('prev').onclick = () => { playing && stop(); sel = (sel - 1 + mv().frames.length) % mv().frames.length; redrawAll(); };
+$('next').onclick = () => { playing && stop(); sel = (sel + 1) % mv().frames.length; redrawAll(); };
+addEventListener('resize', drawEditor);
+
+function redrawAll() { renderMoves(); renderTimeline(); renderInspector(); drawEditor(); }
+
+// ---------------------------------------------------------------- live preview
+const pv = $('pv'); let pvMode = 'loop', pvTimer = 0;
+function sendPreview() {
+  clearTimeout(pvTimer);
+  pvTimer = setTimeout(() => {
+    try {
+      pv.contentWindow.postMessage({ type: 'anims', data: clone(P) }, '*');
+      pv.contentWindow.postMessage({ type: 'demo', move: pvMode === 'loop' ? cur : null }, '*');
+    } catch (e) {}
+  }, 150);
+}
+addEventListener('message', e => { if (e.data && e.data.type === 'rr-ready') sendPreview(); });
+$('pvLoop').onclick = () => { pvMode = 'loop'; $('pvLoop').classList.add('on'); $('pvMan').classList.remove('on'); sendPreview(); };
+$('pvMan').onclick = () => { pvMode = 'man'; $('pvMan').classList.add('on'); $('pvLoop').classList.remove('on'); sendPreview(); pv.focus(); };
+
+// ---------------------------------------------------------------- import pipeline
+let raws = [], results = [];
+const dist2 = (a, b) => { const r = (a[0] + b[0]) / 2, dr = a[0] - b[0], dg = a[1] - b[1], db = a[2] - b[2]; return (2 + r / 256) * dr * dr + 4 * dg * dg + (2 + (255 - r) / 256) * db * db; };
+function imgData(c) { return c.getContext('2d').getImageData(0, 0, c.width, c.height); }
+function fromData(d) { const c = document.createElement('canvas'); c.width = d.width; c.height = d.height; c.getContext('2d').putImageData(d, 0, 0); return c; }
+function bbox(d) {
+  let x0 = d.width, y0 = d.height, x1 = -1, y1 = -1;
+  for (let y = 0; y < d.height; y++) for (let x = 0; x < d.width; x++) if (d.data[(y * d.width + x) * 4 + 3] > 0) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  return x1 < 0 ? null : { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
+}
+function crop(d, b) { const c = fromData(d), o = document.createElement('canvas'); o.width = b.w; o.height = b.h; o.getContext('2d').drawImage(c, -b.x, -b.y); return imgData(o); }
+function flipH(d) { const c = fromData(d), o = document.createElement('canvas'); o.width = d.width; o.height = d.height; const x = o.getContext('2d'); x.scale(-1, 1); x.drawImage(c, -d.width, 0); return imgData(o); }
+function removeBg(d, tol) {
+  const { width: w, height: h, data: p } = d; let trans = 0;
+  for (let i = 3; i < p.length; i += 4) if (p[i] < 200) trans++;
+  if (trans > w * h * .01) { for (let i = 3; i < p.length; i += 4) p[i] = p[i] < 128 ? 0 : 255; return d; }
+  // most common border colour, flood-filled from the edges
+  const cnt = new Map(); const at = i => [p[i * 4], p[i * 4 + 1], p[i * 4 + 2]];
+  const border = []; for (let x = 0; x < w; x++) border.push(x, (h - 1) * w + x); for (let y = 0; y < h; y++) border.push(y * w, y * w + w - 1);
+  for (const i of border) { const c = at(i), k = (c[0] >> 3) << 10 | (c[1] >> 3) << 5 | (c[2] >> 3); cnt.set(k, (cnt.get(k) || 0) + 1); }
+  let best = 0, bk = 0; for (const [k, v] of cnt) if (v > best) { best = v; bk = k; }
+  const bg = [((bk >> 10) & 31) * 8 + 4, ((bk >> 5) & 31) * 8 + 4, (bk & 31) * 8 + 4], lim = tol * tol * 9;
+  const seen = new Uint8Array(w * h), q = [];
+  for (const i of border) if (!seen[i] && dist2(at(i), bg) <= lim) { seen[i] = 1; q.push(i); }
+  while (q.length) { const i = q.pop(); p[i * 4 + 3] = 0; const x = i % w, y = (i / w) | 0;
+    for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, y > 0 ? i - w : -1, y < h - 1 ? i + w : -1]) if (j >= 0 && !seen[j] && dist2(at(j), bg) <= lim) { seen[j] = 1; q.push(j); } }
+  for (let i = 3; i < p.length; i += 4) if (p[i] && p[i] < 128) p[i] = 0; else if (p[i]) p[i] = 255;
+  return d;
+}
+// AI "pixel art" is often upscaled with soft, uneven pixels: find the real pixel size from where colour edges fall
+function detectGrid(d) {
+  const { width: w, height: h, data: p } = d, ex = new Float32Array(w + 1), ey = new Float32Array(h + 1);
+  const px = (x, y) => (y * w + x) * 4;
+  const diff = (i, j) => (p[i + 3] > 0) !== (p[j + 3] > 0) || (p[i + 3] && (Math.abs(p[i] - p[j]) + Math.abs(p[i + 1] - p[j + 1]) + Math.abs(p[i + 2] - p[j + 2]) > 48));
+  const sy = Math.max(1, (h / 300) | 0), sx = Math.max(1, (w / 300) | 0);
+  for (let y = 0; y < h; y += sy) for (let x = 1; x < w; x++) if (diff(px(x, y), px(x - 1, y))) ex[x]++;
+  for (let x = 0; x < w; x += sx) for (let y = 1; y < h; y++) if (diff(px(x, y), px(x, y - 1))) ey[y]++;
+  const score = (e, n, k) => { let tot = 0; for (let i = 0; i < n; i++) tot += e[i]; if (!tot) return [0, 0];
+    let bestS = 0, bestO = 0; const win = k >= 4 ? 1 : 0;
+    for (let o = 0; o < k; o++) { let s = 0; for (let i = 0; i < n; i++) { const m = ((i - o) % k + k) % k; if (m <= win || m >= k - win) s += e[i]; } if (s > bestS) { bestS = s; bestO = o; } }
+    // how much better than chance (a wide window catches edges by luck at small sizes)
+    const chance = Math.min(1, (2 * win + 1) / k);
+    return [chance >= 1 ? 0 : (bestS / tot - chance) / (1 - chance), bestO]; };
+  let k = 1, ox = 0, oy = 0, best = .55;
+  for (let c = 2; c <= 32; c++) { const [s1, o1] = score(ex, w, c), [s2, o2] = score(ey, h, c), sc = Math.min(s1, s2);
+    if (sc >= best - .02) { if (sc > best) best = sc; k = c; ox = o1; oy = o2; } }
+  return { k, ox, oy };
+}
+function downsample(d, k, ox, oy) {
+  const { width: w, height: h, data: p } = d; ox = ox % k; oy = oy % k;
+  const nw = Math.ceil((w - ox) / k), nh = Math.ceil((h - oy) / k), out = new ImageData(nw, nh), q = out.data, in0 = Math.floor(k * .25);
+  for (let cy = 0; cy < nh; cy++) for (let cx = 0; cx < nw; cx++) {
+    const votes = new Map(); let opaque = 0, n = 0;
+    for (let y = oy + cy * k + in0; y < Math.min(h, oy + (cy + 1) * k - in0); y++) for (let x = ox + cx * k + in0; x < Math.min(w, ox + (cx + 1) * k - in0); x++) {
+      const i = (y * w + x) * 4; n++; if (!p[i + 3]) continue; opaque++;
+      const key = (p[i] >> 4) << 8 | (p[i + 1] >> 4) << 4 | (p[i + 2] >> 4), v = votes.get(key) || [0, 0, 0, 0];
+      v[0]++; v[1] += p[i]; v[2] += p[i + 1]; v[3] += p[i + 2]; votes.set(key, v);
+    }
+    const o = (cy * nw + cx) * 4; if (!n || opaque * 2 < n) continue;
+    let best = null; for (const v of votes.values()) if (!best || v[0] > best[0]) best = v;
+    q[o] = best[1] / best[0]; q[o + 1] = best[2] / best[0]; q[o + 2] = best[3] / best[0]; q[o + 3] = 255;
+  }
+  return out;
+}
+function paletteLock(d) {
+  if (!PALETTE.length) return d; const p = d.data, memo = new Map();
+  for (let i = 0; i < p.length; i += 4) { if (!p[i + 3]) continue; const key = p[i] << 16 | p[i + 1] << 8 | p[i + 2];
+    let c = memo.get(key); if (!c) { let bd = 1e12; for (const q of PALETTE) { const dd = dist2([p[i], p[i + 1], p[i + 2]], q); if (dd < bd) { bd = dd; c = q; } } memo.set(key, c); }
+    p[i] = c[0]; p[i + 1] = c[1]; p[i + 2] = c[2]; }
+  return d;
+}
+function scaleNearest(d, s) {
+  if (Math.abs(s - 1) < .01) return d;
+  const nw = Math.max(1, Math.round(d.width * s)), nh = Math.max(1, Math.round(d.height * s)), out = new ImageData(nw, nh);
+  for (let y = 0; y < nh; y++) for (let x = 0; x < nw; x++) { const sx = Math.min(d.width - 1, Math.floor((x + .5) / s)), sy = Math.min(d.height - 1, Math.floor((y + .5) / s));
+    const i = (sy * d.width + sx) * 4, o = (y * nw + x) * 4; for (let c = 0; c < 4; c++) out.data[o + c] = d.data[i + c]; }
+  return out;
+}
+function splitGaps(d) {
+  // vertical strips of empty columns separate frames in a sheet; then rows
+  const segs = (n, empty) => { const out = []; let s = -1; for (let i = 0; i <= n; i++) { const e = i === n || empty(i); if (!e && s < 0) s = i; if (e && s >= 0) { out.push([s, i]); s = -1; } } return out; };
+  const colEmpty = x => { for (let y = 0; y < d.height; y++) if (d.data[(y * d.width + x) * 4 + 3]) return false; return true; };
+  const pieces = [];
+  for (const [x0, x1] of segs(d.width, colEmpty)) {
+    const strip = crop(d, { x: x0, y: 0, w: x1 - x0, h: d.height });
+    const rowEmpty = y => { for (let x = 0; x < strip.width; x++) if (strip.data[(y * strip.width + x) * 4 + 3]) return false; return true; };
+    for (const [y0, y1] of segs(strip.height, rowEmpty)) pieces.push(crop(strip, { x: 0, y: y0, w: strip.width, h: y1 - y0 }));
+  }
+  // ignore specks
+  const big = pieces.filter(q => q.width * q.height > 24);
+  return big.length ? big : [d];
+}
+function splitGrid(d, cols, rows) {
+  const out = [], w = d.width / cols, h = d.height / rows;
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) out.push(crop(d, { x: Math.round(c * w), y: Math.round(r * h), w: Math.round(w), h: Math.round(h) }));
+  return out;
+}
+function processAll() {
+  results = []; const notes = [];
+  if (!raws.length) { renderImport(); return; }
+  const o = { bg: $('oBg').checked, tol: +$('oTol').value, grid: $('oGrid').checked, k: +$('oK').value | 0, pal: $('oPal').checked, flip: $('oFlip').checked,
+    split: $('oSplit').value, cols: +$('oCols').value || 1, rows: +$('oRows').value || 1, fit: $('oFit').checked, H: +$('oH').value || REF_H };
+  let pieces = [];
+  for (const r of raws) {
+    let d = imgData(r.c);
+    if (o.flip) d = flipH(d);
+    if (o.split === 'grid') { pieces.push(...splitGrid(d, o.cols, o.rows).map(q => ({ d: q, name: r.name }))); continue; }
+    pieces.push({ d, name: r.name, sheet: o.split === 'gaps' });
+  }
+  const out = [];
+  for (const pc of pieces) {
+    let d = pc.d;
+    if (o.bg) d = removeBg(d, o.tol);
+    // split a sheet first: each frame can sit on its own pixel grid
+    for (let q of (pc.sheet ? splitGaps(d) : [d])) {
+      if (o.grid) { const g = o.k > 0 ? { k: o.k, ox: 0, oy: 0 } : detectGrid(q); if (g.k > 1) { q = downsample(q, g.k, g.ox, g.oy); notes.push(`pixels were ${g.k}× — snapped`); } }
+      const b = bbox(q); if (b) out.push(crop(q, b));
+    }
+  }
+  const tallest = Math.max(...out.map(d => d.height), 1), s = o.fit ? o.H / tallest : 1;
+  for (let d of out) {
+    d = scaleNearest(d, s);
+    if (o.pal) d = paletteLock(d);
+    const b = bbox(d); if (!b) continue; d = crop(d, b);
+    // feet: centre of the lowest three rows of pixels
+    let sx = 0, n = 0; for (let y = Math.max(0, d.height - 3); y < d.height; y++) for (let x = 0; x < d.width; x++) if (d.data[(y * d.width + x) * 4 + 3]) { sx += x; n++; }
+    const c = fromData(d);
+    results.push({ c, url: c.toDataURL('image/png'), anchor: [Math.round((n ? sx / n : d.width / 2) * 2) / 2, d.height] });
+  }
+  if (Math.abs(s - 1) > .01) notes.push(`scaled ×${s.toFixed(2)} so the tallest frame is ${o.H}px`);
+  $('impNote').textContent = `${results.length} frame${results.length === 1 ? '' : 's'} ready. ` + [...new Set(notes)].slice(0, 4).join(' · ');
+  renderImport();
+}
+function renderImport() {
+  const box = $('imp'); box.innerHTML = '';
+  for (const r of results) { const cv = document.createElement('canvas'); cv.width = 64; cv.height = 72; box.append(cv);
+    drawThumb(cv, { img: r.url, _el: r.c, anchor: r.anchor }, 60); }
+  for (const id of ['impAdd', 'impRep', 'impClear']) $(id).disabled = !results.length;
+  if (!raws.length) $('impNote').textContent = '';
+}
+async function addFiles(files) {
+  for (const f of files) {
+    if (!f.type.startsWith('image/')) continue;
+    const url = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(f); });
+    const img = await loadImage(url); if (img) raws.push({ c: toCanvas(img), name: f.name });
+  }
+  try { processAll(); } catch (e) { $('impNote').textContent = 'Could not read those images: ' + e.message; }
+}
+const hold0 = () => { const m = mv(); return Math.max(1, Math.round(total(m) / m.frames.length)); };
+const newFrames = () => results.map(r => ({ img: r.url, anchor: r.anchor, hold: hold0() }));
+$('impAdd').onclick = () => { if (!results.length) return; commit(); const nf = newFrames(); mv().frames.splice(sel + 1, 0, ...nf); sel += 1; clearImport(); changed(); toast(`Added ${nf.length} frame(s) — set holds and the hit frame`); };
+$('impRep').onclick = () => {
+  if (!results.length) return; commit(); const m = mv(), old = m.frames, nf = newFrames();
+  // keep the timing shape: spread the old total over the new frames, carry hit/phase markers by position
+  const tot = total(m); nf.forEach((f, i) => { f.hold = Math.max(1, Math.round(tot / nf.length));
+    const a = Math.floor(i * old.length / nf.length), b = Math.max(a + 1, Math.floor((i + 1) * old.length / nf.length));
+    const ph = old.slice(a, b).find(o => o.phase); if (ph) f.phase = ph.phase; });
+  // the hit lands at the same moment it used to: middle of the old hit window
+  let t = 0, h0 = -1, h1 = -1; for (const o of old) { const h = Math.max(1, o.hold | 0); if (o.hit) { if (h0 < 0) h0 = t; h1 = t + h; } t += h; }
+  if (h0 >= 0) nf[Math.min(nf.length - 1, Math.floor((h0 + h1) / 2 / tot * nf.length))].hit = true;
+  m.frames = nf; sel = 0; clearImport(); changed(); toast(`Replaced with ${nf.length} new frame(s)`);
+};
+function clearImport() { raws = []; results = []; renderImport(); }
+$('impClear').onclick = clearImport;
+const drop = $('drop');
+drop.onclick = () => $('files').click();
+$('files').onchange = e => { addFiles([...e.target.files]); e.target.value = ''; };
+drop.ondragover = e => { e.preventDefault(); drop.classList.add('over'); };
+drop.ondragleave = () => drop.classList.remove('over');
+drop.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); addFiles([...e.dataTransfer.files]); };
+for (const id of ['oBg', 'oTol', 'oGrid', 'oK', 'oPal', 'oFlip', 'oSplit', 'oCols', 'oRows', 'oFit', 'oH'])
+  $(id).addEventListener('change', () => { $('gridWrap').hidden = $('oSplit').value !== 'grid'; try { processAll(); } catch (e) {} });
+
+// ---------------------------------------------------------------- save / open / apply
+function download(name, blobOrUrl) {
+  const a = document.createElement('a'); a.download = name;
+  a.href = typeof blobOrUrl === 'string' ? blobOrUrl : URL.createObjectURL(blobOrUrl);
+  document.body.append(a); a.click(); a.remove();
+}
+$('save').onclick = () => { download('anims.json', new Blob([JSON.stringify(clone(P), null, 1)], { type: 'application/json' })); toast('Saved anims.json — put it next to index.html to ship it'); };
+$('copy').onclick = async () => { try { await navigator.clipboard.writeText(JSON.stringify(clone(P))); toast('Project JSON copied'); } catch (e) { toast('Copy was blocked by the browser'); } };
+$('open').onclick = () => $('openFile').click();
+$('openFile').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  try { const j = JSON.parse(await f.text()); if (!j.moves) throw new Error('no moves'); commit();
+    for (const k in j.moves) P.moves[k] = j.moves[k]; sel = 0; changed(); toast('Project opened'); }
+  catch (err) { toast('That file is not a studio project'); }
+};
+$('apply').onclick = () => {
+  try { localStorage.setItem(GAME_KEY, JSON.stringify(clone(P))); toast('Applied — the game uses these frames next time it loads in this browser'); }
+  catch (e) { toast('Browser storage is full: use Save project instead'); }
+};
+$('undo').onclick = undo;
+
+// ---------------------------------------------------------------- pose guides
+let guideFiles = [];
+function buildGuides() {
+  const style = $('gStyle').value, ids = $('gWhich').value === 'all' ? Object.keys(P.moves) : [cur];
+  const S = 512, z = 300 / REF_H, gy = 460; guideFiles = [];
+  for (const id of ids) P.moves[id].frames.forEach((fr, i) => {
+    const a = artFor(fr); if (!a) return;
+    const c = document.createElement('canvas'); c.width = c.height = S; const x = c.getContext('2d'); x.imageSmoothingEnabled = false;
+    x.fillStyle = '#fff'; x.fillRect(0, 0, S, S);
+    x.drawImage(style === 'sil' ? tinted(a, '#000') : a.c, S / 2 - a.ax * z, gy - a.ay * z, a.w * z, a.h * z);
+    guideFiles.push({ name: `${id}_${String(i + 1).padStart(2, '0')}.png`, c, label: `${P.moves[id].name || id} ${i + 1} · ${fr.hold | 0}t${fr.hit ? ' · HIT' : ''}` });
+  });
+  // contact sheet
+  const cols = Math.min(6, guideFiles.length), rows = Math.ceil(guideFiles.length / cols), T = 180;
+  const sh = document.createElement('canvas'); sh.width = cols * T; sh.height = rows * (T + 22); const x = sh.getContext('2d');
+  x.fillStyle = '#fff'; x.fillRect(0, 0, sh.width, sh.height); x.fillStyle = '#222'; x.font = '12px Inter, sans-serif';
+  guideFiles.forEach((g, i) => { const cx = (i % cols) * T, cy = Math.floor(i / cols) * (T + 22);
+    x.drawImage(g.c, cx, cy, T, T); x.fillText(g.label, cx + 6, cy + T + 15); x.strokeStyle = '#ddd'; x.strokeRect(cx + .5, cy + .5, T - 1, T + 21); });
+  $('gSheet').src = sh.toDataURL('image/png'); guideFiles.sheet = sh;
+}
+$('guides').onclick = () => { buildGuides(); $('dlg').showModal(); };
+$('gStyle').onchange = buildGuides; $('gWhich').onchange = buildGuides;
+$('gClose').onclick = () => $('dlg').close();
+$('gDl').onclick = async () => {
+  if (guideFiles.sheet) download('pose_guides_sheet.png', guideFiles.sheet.toDataURL('image/png'));
+  for (const g of guideFiles) { download(g.name, g.c.toDataURL('image/png')); await new Promise(r => setTimeout(r, 120)); }
+};
+
+// ---------------------------------------------------------------- keys
+addEventListener('keydown', e => {
+  if (/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName) || $('dlg').open) return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); return; }
+  if (e.key === ' ') { e.preventDefault(); $('play').click(); }
+  else if (e.key === 'ArrowLeft') { e.preventDefault(); $('prev').click(); }
+  else if (e.key === 'ArrowRight') { e.preventDefault(); $('next').click(); }
+  else if (e.key === 'Delete' || e.key === 'Backspace') $('fDel').click();
+  else if (e.key.toLowerCase() === 'd') $('fDup').click();
+  else if (e.key.toLowerCase() === 'o') $('onion').click();
+});
+
+loadSheets().then(() => {
+  redrawAll(); sendPreview();
+  if (!pixelsOK) $('impNote').textContent = 'Open the studio through a local web server (not as a file) so it can read sprite pixels.';
+});
+window.STUDIO = { get P() { return P; }, processAll, detectGrid, addFiles, results: () => results };
+}
+</script>
+</body>
+</html>
