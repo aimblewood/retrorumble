@@ -436,7 +436,7 @@ class Ctrl {
     if (pad) {
       const b = i => pad.buttons[i] && pad.buttons[i].pressed;
       const ax = pad.axes[0] || 0, ay = pad.axes[1] || 0;
-      if (Math.abs(ax) > .3) mx = ax; if (Math.abs(ay) > .3) my = ay;
+      if (Math.abs(ax) > .35) mx = ax; if (Math.abs(ay) > .35) my = ay;
       if (b(14)) mx = -1; if (b(15)) mx = 1; if (b(12)) my = -1; if (b(13)) my = 1;
       c.strike ||= b(2); c.grab ||= b(0); c.guard ||= b(1); c.taunt ||= b(3);
       c.run ||= b(5) || b(7) || b(4) || b(6); c.pause ||= b(9);
@@ -461,7 +461,25 @@ class Ctrl {
   }
 }
 function blankIntent() { return { mx: 0, my: 0, run: false, strikeP: false, grabP: false, guardP: false, guardH: false, tauntP: false, mashP: false }; }
-function getPads() { try { return Array.from(navigator.getGamepads ? navigator.getGamepads() : []).filter(p => p && p.connected); } catch (e) { return []; } }
+// Some phones and embedded browsers expose phantom "gamepads" whose axes rest off-centre.
+// A pad is ignored until it is actually used, and sticks are read relative to their resting values.
+const padInfo = new Map();
+function getPads() {
+  let raw = [];
+  try { raw = Array.from(navigator.getGamepads ? navigator.getGamepads() : []).filter(p => p && p.connected); } catch (e) { return []; }
+  const out = [];
+  for (const p of raw) {
+    let info = padInfo.get(p.index);
+    if (!info || info.id !== p.id) { info = { id: p.id, rest: Array.from(p.axes), active: false }; padInfo.set(p.index, info); }
+    if (!info.active) {
+      const pressed = p.buttons.some(b => b && b.pressed);
+      const moved = p.axes.some((v, i) => Math.abs(v - (info.rest[i] || 0)) > .6);
+      if (pressed || moved) info.active = true; else continue;
+    }
+    out.push({ buttons: p.buttons, axes: Array.from(p.axes, (v, i) => Math.abs(info.rest[i] || 0) > .3 ? 0 : v), index: p.index, connected: true });
+  }
+  return out;
+}
 
 const menuCtrl = new Ctrl({
   up: ['KeyW', 'ArrowUp'], down: ['KeyS', 'ArrowDown'], left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'],
@@ -495,11 +513,18 @@ addEventListener('blur', () => keys.clear());
   stick.addEventListener('pointermove', e => { if (e.pointerId === stickId) moveStick(e); });
   const endStick = e => { if (e.pointerId !== stickId) return; stickId = null; touchState.mx = touchState.my = 0; knob.style.transform = ''; };
   stick.addEventListener('pointerup', endStick); stick.addEventListener('pointercancel', endStick);
+  stick.addEventListener('lostpointercapture', endStick);
+  addEventListener('pointerup', endStick, true); addEventListener('pointercancel', endStick, true);
+  window.resetTouch = () => { stickId = null; for (const k in touchState) touchState[k] = typeof touchState[k] === 'number' ? 0 : false; knob.style.transform = '';
+    touchEl.querySelectorAll('.tb').forEach(b => b.classList.remove('down')); };
+  addEventListener('blur', () => window.resetTouch());
+  document.addEventListener('visibilitychange', () => { if (document.hidden) window.resetTouch(); });
   touchEl.querySelectorAll('.tb').forEach(b => {
     const k = b.dataset.k;
     const on = e => { initAudio(); e.preventDefault(); b.setPointerCapture && b.setPointerCapture(e.pointerId); if (k === 'run') touchState.run = true; else touchState[k] = true; b.classList.add('down'); };
-    const off = e => { if (k !== 'run' || e.type !== 'pointerleave') touchState[k] = false; b.classList.remove('down'); };
+    const off = e => { touchState[k] = false; b.classList.remove('down'); };
     b.addEventListener('pointerdown', on); b.addEventListener('pointerup', off); b.addEventListener('pointercancel', off);
+    b.addEventListener('lostpointercapture', off);
   });
 })();
 function updateTouchVis() {
@@ -1063,6 +1088,7 @@ function setupMatch(defA, statsA, defB, statsB, aiB) {
   G.time = MATCH_TIME; G.lock = G.pin = G.thr = null; G.banners = []; G.parts = []; G.popups = []; G.hype = 25;
   G.shake = G.hitstop = G.slow = G.whiteout = 0; G.winner = null; G.frame = 0;
   G.state = 'intro'; G.introT = 0; showScreen(null); updateTouchVis();
+  keys.clear(); keysHit.clear(); if (window.resetTouch) window.resetTouch();
   initAudio(); startMusic();
 }
 function restartMatch() { const [a, sa, b, sb, ai] = curDefs; setupMatch(a, sa, b, sb, ai); }
