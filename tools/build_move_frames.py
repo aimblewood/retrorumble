@@ -148,6 +148,11 @@ POSES = [
     ('flex2',      dict(torso=-4, head=-4, armN=-160, armF=-175, legB=16, legF=-16)),
     ('climb',      dict(torso=-4, head=-6, armN=-170, armF=-150, legB=10, legF=-60)),
     ('shove',      dict(torso=-12, head=-10, armN=-60, armF=-75, legB=-8, legF=10)),
+    # kick: knee chambered, then leg snapped out high; head-butt; leaning back into the ropes
+    ('kneeUp',     dict(torso=-6, head=0, armN=-40, armF=-20, legB=4, legF=-78)),
+    ('kickOut',    dict(root=(46, 78), torso=-22, head=-6, armN=-20, armF=35, legB=10, legF=-112)),
+    ('headbutt',   dict(torso=34, head=18, armN=-70, armF=-85, legB=22, legF=-20)),
+    ('ropeLean',   dict(torso=-26, head=-14, armN=45, armF=60, legB=-14, legF=-26)),
 ]
 
 
