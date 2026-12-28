@@ -106,6 +106,7 @@
         <button class="btn" data-act="arcade">ARCADE LADDER</button>
         <button class="btn" data-act="exhibition">EXHIBITION</button>
         <button class="btn" data-act="versus">2P VERSUS</button>
+        <button class="btn" data-act="practice">PRACTICE</button>
         <button class="btn" data-act="help">HOW TO PLAY</button>
         <button class="btn" data-act="difficulty" id="diffBtn">CPU: NORMAL</button>
       </div>
@@ -979,6 +980,11 @@ function updatePin(I) {
   const i = marks.indexOf(P.t);
   if (i >= 0) {
     P.count = i + 1; SFX.count(P.count); banner(String(P.count), P.count === 3 ? '#ff3b5c' : '#fff', 180, 45, 300); shake(4);
+    if (P.count === 3 && G.mode === 'practice') {
+      // no match to win in practice: score the pin, refill both, carry on
+      G.pin = null; banner('PINFALL!', '#ff3b5c', 110, 70, 300); SFX.cheer(1);
+      P.a.setState('idle'); P.v.setState('getup'); P.v.invuln = 40; P.v.hp = P.v.ghost = P.v.maxHp; P.a.hp = P.a.maxHp; return;
+    }
     if (P.count === 3) { G.pin = null; endMatch(P.a, 'PINFALL'); }
   }
 }
@@ -1139,7 +1145,7 @@ let curDefs = null;
 function setupMatch(defA, statsA, defB, statsB, aiB) {
   const sa = makeSheets(defA.base, defA.colors), sb = makeSheets(defB.base, defB.colors);
   const a = new Fighter(defA, sa, 0, statsA), b = new Fighter(defB, sb, 1, statsB);
-  if (!aiB) b.ai = null;
+  if (!aiB || G.mode === 'practice') b.ai = null; // practice: the CPU just stands there
   G.f = [a, b]; curDefs = [defA, statsA, defB, statsB, aiB];
   if (G.mode === 'versus') ctrls = [new Ctrl(KEYMAP_P1, 0, false), new Ctrl(KEYMAP_P2, 1, false)];
   else ctrls = [new Ctrl(KEYMAP_SOLO, 'any', true), null];
@@ -1207,7 +1213,7 @@ function tick() {
     if (Math.abs(dx) < 74 && Math.abs(dy) < 26) { const push = (74 - Math.abs(dx)) / 2, s = sign(dx || (a.side ? -1 : 1)); a.x -= s * push; b.x += s * push; clampRing(a); clampRing(b); }
   }
   if (G.state === 'fight') {
-    if (!G.lock && !G.pin && !G.thr) G.time -= 1 / 60;
+    if (!G.lock && !G.pin && !G.thr && G.mode !== 'practice') G.time -= 1 / GAME_HZ;
     if (G.time <= 0) { G.time = 0; timeUp(); }
     if (G.time <= 10 && Math.abs(G.time * 60 % 60) < 1) SFX.count(1);
   }
@@ -1536,7 +1542,7 @@ function drawHUD() {
   ctx.strokeStyle = '#ffe14d'; ctx.lineWidth = 4; ctx.strokeRect(W / 2 - 110, 22, 220, 96);
   const t = Math.ceil(G.time), mm = Math.floor(t / 60), ss = String(t % 60).padStart(2, '0');
   text(`${mm}:${ss}`, W / 2, 60, 40, G.time <= 10 ? '#ff3b5c' : '#fff');
-  const lbl = G.mode === 'arcade' ? `MATCH ${G.opponentIdx + 1}/${ROSTER.length}` : G.mode === 'versus' ? '2P VERSUS' : 'EXHIBITION';
+  const lbl = G.mode === 'arcade' ? `MATCH ${G.opponentIdx + 1}/${ROSTER.length}` : G.mode === 'versus' ? '2P VERSUS' : G.mode === 'practice' ? 'PRACTICE' : 'EXHIBITION';
   text(lbl, W / 2, 100, 12, '#ffe14d', 'center', 4);
   // hype meter
   const hx = W / 2 - 200, hy = 1030;
@@ -1623,10 +1629,15 @@ function render() {
 // ---------------------------------------------------------------------
 //  Loop (fixed 60 Hz simulation)
 // ---------------------------------------------------------------------
-let last = performance.now(), acc = 0;
+// Game speed: the match runs at 70% of 60 steps a second (42/s). Menus keep 60/s.
+const GAME_HZ = 42;
+let last = performance.now(), acc = 0, gacc = 0;
 function loop(now) {
-  acc += Math.min(100, now - last); last = now;
-  while (acc >= 1000 / 60) { tick(); menuTick(); keysHit.clear(); acc -= 1000 / 60; }
+  const dt = Math.min(100, now - last); last = now;
+  acc += dt; gacc += dt;
+  const inGame = ['intro', 'fight', 'over'].includes(G.state);
+  while (gacc >= 1000 / GAME_HZ) { tick(); if (inGame) keysHit.clear(); gacc -= 1000 / GAME_HZ; }
+  while (acc >= 1000 / 60) { menuTick(); if (!inGame) keysHit.clear(); acc -= 1000 / 60; }
   fit();
   render();
   requestAnimationFrame(loop);
@@ -1676,6 +1687,7 @@ function act(a, el) {
     case 'newrun': newCareer(); showLadder(); break;
     case 'fight': startArcadeMatch(); break;
     case 'exhibition': G.mode = 'exhibition'; showSelect(); break;
+    case 'practice': G.mode = 'practice'; showSelect(); break;
     case 'versus': G.mode = 'versus'; G.opponentIdx = 0; setupMatch(PLAYER_DEF, PLAYER_DEF.stats, RIVAL_DEF, RIVAL_DEF.stats, false); break;
     case 'help': helpReturn = 'scr-menu'; showScreen('scr-help'); break;
     case 'help2': helpReturn = 'scr-pause'; showScreen('scr-help'); break;
