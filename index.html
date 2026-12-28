@@ -256,8 +256,8 @@ function persist() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save));
 const IMG = {};
 const IMG_SRC = {
   ring: 'ring.png',
-  pIdle: 'player_spritesheet.png', pRun: 'player_run_spritesheet.png', pPunch: 'player_punch_spritesheet.png',
-  oIdle: 'opponent_spritesheet.png', oRun: 'opponent_run_spritesheet.png', oPunch: 'opponent_punch_spritesheet.png',
+  pIdle: 'player_spritesheet.png', pRun: 'player_run_spritesheet.png', pPunch: 'player_punch_spritesheet.png', pMoves: 'player_moves_spritesheet.png',
+  oIdle: 'opponent_spritesheet.png', oRun: 'opponent_run_spritesheet.png', oPunch: 'opponent_punch_spritesheet.png', oMoves: 'opponent_moves_spritesheet.png',
 };
 function loadImg(k, src) {
   return new Promise(res => { const i = new Image(); i.onload = () => { IMG[k] = i; res(); }; i.onerror = () => res(); i.src = src; });
@@ -288,20 +288,25 @@ function recolor(img, base, opts) {
     const d = x.getImageData(0, 0, c.width, c.height); const px = d.data;
     const map = new Map();
     const add = (srcList, dst) => srcList.forEach((h, i) => { const [r, g, b] = hex2rgb(h); map.set((r << 16) | (g << 8) | b, dst[i]); });
+    opts = opts || {};
     if (opts.trunks) add(PAL[base].trunks, ramp(opts.trunks, PAL[base].trunks.length));
     if (opts.hair) add(PAL[base].hair, ramp(opts.hair, PAL[base].hair.length));
     for (let i = 0; i < px.length; i += 4) {
-      if (px[i + 3] < 10) continue;
+      if (px[i + 3] < 255) { px[i + 3] = 0; continue; }
       const m = map.get((px[i] << 16) | (px[i + 1] << 8) | px[i + 2]);
       if (m) { px[i] = m[0]; px[i + 1] = m[1]; px[i + 2] = m[2]; }
     }
     x.putImageData(d, 0, 0); return c;
   } catch (e) { return img; } // file:// pages can't read pixels — fall back to the original colours
 }
+const sheetCache = new Map();
 function makeSheets(base, opts) {
-  const k = base === 'p' ? ['pIdle', 'pRun', 'pPunch'] : ['oIdle', 'oRun', 'oPunch'];
-  if (!opts) return { idle: IMG[k[0]], run: IMG[k[1]], punch: IMG[k[2]] };
-  return { idle: recolor(IMG[k[0]], base, opts), run: recolor(IMG[k[1]], base, opts), punch: recolor(IMG[k[2]], base, opts) };
+  const key = base + JSON.stringify(opts || {});
+  if (sheetCache.has(key)) return sheetCache.get(key);
+  const k = base === 'p' ? ['pIdle', 'pRun', 'pPunch', 'pMoves'] : ['oIdle', 'oRun', 'oPunch', 'oMoves'];
+  const r = { idle: recolor(IMG[k[0]], base, opts), run: recolor(IMG[k[1]], base, opts), punch: recolor(IMG[k[2]], base, opts), moves: recolor(IMG[k[3]], base, opts) };
+  r.clean = r.idle !== IMG[k[0]]; // false when pixels couldn't be read (file://) — shadows stay baked in
+  sheetCache.set(key, r); return r;
 }
 
 // ---------------------------------------------------------------------
@@ -584,6 +589,7 @@ function inReach(a, t, reach, depth = 44) {
   return Math.abs(t.y - a.y) < depth && Math.abs(dx) < reach && (sign(dx) === a.face || Math.abs(dx) < 30);
 }
 function knockDown(t, fromX, dmg, extra = 0) {
+  t.fellFrom = t.state; t.faceDown = false;
   t.setState('down'); t.z = 0; t.rot = 0;
   t.downLen = 55 + dmg * 3 + (1 - t.hp / t.maxHp) * 70 + extra;
   t.lieDir = sign(t.x - fromX); t.vx = t.lieDir * 6; t.vy = 0; t.launched = false; t.reboundT = 0;
@@ -609,6 +615,8 @@ function applyHit(a, t, o) {
   a.mom = Math.min(100, a.mom + d * 1.9 * a.momMul); t.mom = Math.max(0, t.mom - d * .5);
   popup(t.x, t.y - 200, Math.round(d), heavy ? '#ffe14d' : '#fff');
   sparks(t.x + fromSide * 20, t.y - 115, heavy ? '#ffe14d' : '#fff', heavy ? 16 : 9, heavy ? 12 : 8);
+  G.parts.push({ ring: true, x: t.x + fromSide * 20, y: t.y - 120, vx: 0, vy: 0, g: 0, t: 0, life: heavy ? 16 : 10, size: heavy ? 130 : 70, color: heavy ? '#ffe14d' : '#fff' });
+  for (let i = 0; i < (heavy ? 5 : 2); i++) G.parts.push({ x: t.x, y: t.y - FOOT + 20, vx: -fromSide * rand(2, 6), vy: rand(-7, -3), g: .45, t: 0, life: 26, size: 6, color: '#bfefff' });
   G.hitstop = heavy ? 8 : 4; shake(heavy ? 12 : 4); SFX.hit(heavy); hype(d * 1.2);
   if (heavy) SFX.cheer(.6);
   if (name) banner(name, o.sig ? '#ff3b5c' : '#ffe14d', o.sig ? 110 : 80, 60, o.sig ? 300 : 360);
@@ -769,7 +777,7 @@ function updateFighter(f, I, o) {
       if (f.t >= f.downLen && G.state === 'fight') f.setState('getup');
       return;
     case 'getup':
-      if (f.t >= 22) { f.setState('idle'); f.invuln = 40; }
+      if (f.t >= (f.fromBridge ? 18 : 30)) { f.setState('idle'); f.invuln = 40; f.fromBridge = false; f.faceDown = false; f.anim && (f.anim.sqV = .14); }
       return;
     case 'climb': {
       const c = f.corner, p = Math.min(1, f.t / 34);
@@ -841,6 +849,7 @@ function startThrow(w, l, type) {
   if (type === 'suplex') w.sta -= 8;
   const ex = w.x + w.face * T.dist;
   G.thr = { w, l, type, T, sx: l.x, ex, y: l.y };
+  l.predLie = sign(ex - w.x) || w.face; l.faceDown = false;
   if (type === 'sig') { banner(w.sig + '!', '#ff3b5c', 120, 90, 300); G.slow = 70; w.mom = 0; SFX.cheer(1); hype(25); }
 }
 function updateThrow() {
@@ -849,8 +858,10 @@ function updateThrow() {
   if (R.type === 'slam' || R.type === 'sig') {
     // lift over the head, then drive down in front
     const lift = .55;
-    if (p < lift) { const q = ease(p / lift); xp = lerp(0, .15, q); l.z = T.h * q; }
-    else { const q = (p - lift) / (1 - lift); xp = lerp(.15, 1, q); l.z = T.h * (1 - q * q); }
+    // hoist the opponent up over the head, then drive them down in front
+    const over = (w.x - R.sx) / ((R.ex - R.sx) || 1);
+    if (p < lift) { const q = ease(p / lift); xp = lerp(0, over, q); l.z = T.h * q; }
+    else { const q = (p - lift) / (1 - lift); xp = lerp(over, 1, q * q); l.z = T.h * (1 - q * q); }
   } else { xp = ease(p); l.z = T.h * Math.sin(Math.PI * p); }
   l.x = lerp(R.sx, R.ex, xp); l.y = R.y;
   l.rot = -w.face * T.spin * Math.PI * p * (R.type === 'suplex' ? -1 : 1);
@@ -863,7 +874,7 @@ function updateThrow() {
     knockDown(l, w.x, d, R.type === 'sig' ? 60 : 0);
     l.vx = 0; dust(l.x, l.y, R.type === 'sig' ? 34 : 20); shake(R.type === 'sig' ? 26 : 16); G.hitstop = 7; SFX.thud(true); hype(d * 1.5); SFX.cheer(.6 + d / 40);
     if (R.type === 'sig') G.whiteout = 12;
-    if (R.type === 'suplex') { w.setState('getup'); } else w.setState('idle');
+    if (R.type === 'suplex') { w.setState('getup'); w.lieDir = -w.face; w.faceDown = false; w.fromBridge = true; } else w.setState('idle');
   }
 }
 
@@ -918,7 +929,7 @@ function updateDive(f, o) {
       applyHit(f, o, { dmg: sig ? 26 : 16, ground: true, unblockable: true, kb: 0, heavy: true, sig, name: sig ? f.sig + '!' : 'FLYING ELBOW!' });
       o.setState('down'); o.downLen = 120 + (1 - o.hp / 100) * 60;
       if (sig) { f.mom = 0; G.slow = 40; G.whiteout = 10; }
-      f.setState('down'); f.downLen = 26; f.lieDir = f.face; SFX.thud(true); shake(18);
+      f.setState('down'); f.downLen = 26; f.lieDir = f.face; f.faceDown = true; f.fellFrom = 'dive'; SFX.thud(true); shake(18);
     } else if (close && GRABBABLE.has(o.state)) {
       applyHit(f, o, { dmg: 13, kd: true, heavy: true, kb: 0, name: 'MISSILE DROPKICK!' });
       f.setState('down'); f.downLen = 40; f.lieDir = -f.face;
@@ -1101,6 +1112,7 @@ function tick() {
   if (G.lock) updateLock(I);
   if (G.thr) updateThrow();
   if (G.pin) updatePin(I);
+  for (const f of G.f) animUpdate(f);
   // personal space
   const pushable = s => ['idle', 'walk', 'run', 'guard', 'hurt', 'dizzy', 'taunt', 'strike', 'grab', 'grabmiss', 'victory'].includes(s);
   if (pushable(a.state) && pushable(b.state)) {
@@ -1129,81 +1141,222 @@ function updateFX() {
 // ---------------------------------------------------------------------
 //  Rendering
 // ---------------------------------------------------------------------
-function drawFrame(sheet, cols, col, row, w = 1, h = 1) {
-  const fw = sheet.width / cols, fh = sheet.height / 4;
-  ctx.drawImage(sheet, col * fw, row * fh, fw, fh, -SPR / 2 * w, -FOOT * h, SPR * w, SPR * h);
-}
+// Hand-off between game states and sprite frames. The base sheets (idle/run/punch)
+// are 64x64 grids; the "moves" sheet holds baked poses in 96x96 cells whose ground
+// point is (48, 88) — see tools/build_move_frames.py.
+const MOVES = ['lie', 'lie2', 'kickout', 'sit', 'kneel', 'hurt', 'stagger', 'flyback', 'falling', 'lockup', 'grab', 'lift',
+  'slam', 'bridge', 'lariat', 'guard', 'stompUp', 'stompDown', 'cover', 'dive', 'lieFront', 'crouch', 'flex', 'flex2', 'climb', 'shove'];
+const MV = Object.fromEntries(MOVES.map((n, i) => [n, i]));
 const PUNCH_SEQ = { jab: [1, 2, 3, 4, 4, 4, 3, 2, 0], hay: [1, 1, 2, 2, 5, 5, 4, 4, 4, 3, 2, 0] };
-function drawFighter(f) {
-  const S = f.sheets; if (!S.idle) return;
-  const rowF = f.face < 0 ? 1 : 3;
-  let sheet = S.idle, cols = 9, col = 0, row = rowF, rot = f.rot, ox = 0, oy = 0, sx = 1, sy = 1, lying = false;
+const grid = (sheet, cols, col, row) => ({ sheet, cols, col, row });
+const move = (name, mirror, rot = 0) => ({ move: name, mirror, rot });
+
+function poseFor(f) {
+  const S = f.sheets, rowF = f.face < 0 ? 1 : 3, face = f.face;
+  const lieMirror = f.faceDown ? (f.lieDir || 1) : -(f.lieDir || 1);
+  const lie = f.faceDown ? 'lieFront' : 'lie';
   switch (f.state) {
-    case 'walk': row = f.dirRow ?? rowF; col = Math.floor(f.animT / 5) % 9; break;
-    case 'run': sheet = S.run; cols = 8; col = Math.floor(f.animT / 3) % 8; break;
-    case 'idle': case 'guard': sy = 1 + Math.sin(f.animT / 14) * .012; break;
-    case 'strike': { sheet = S.punch; cols = 6; const seq = f.combo === 2 ? PUNCH_SEQ.hay : PUNCH_SEQ.jab;
-      col = seq[Math.min(seq.length - 1, Math.floor(f.t / (f.dur / seq.length)))]; break; }
-    case 'lariat': sheet = S.punch; cols = 6; col = f.t < 3 ? 2 : (f.t < 22 ? 4 : 3); break;
-    case 'stomp': row = rowF; col = f.t < 10 ? 3 : 0; oy = f.t < 10 ? -Math.sin(f.t / 10 * Math.PI) * 18 : 0; break;
-    case 'grab': case 'grabmiss': sheet = S.punch; cols = 6; col = f.state === 'grab' ? (f.t < 4 ? 1 : 3) : 3; break;
-    case 'lockup': sheet = S.punch; cols = 6; col = 3; ox = Math.sin(G.frame * 1.3 + f.side) * 3; break;
-    case 'throw': sheet = S.punch; cols = 6; row = 2; col = 5; break;
-    case 'hurt': case 'dizzy': case 'rebound': case 'whipped':
-      if (f.state === 'whipped') { sheet = S.run; cols = 8; col = Math.floor(f.animT / 3) % 8; }
-      ox = f.state === 'hurt' && f.t < 8 ? Math.sin(f.t * 3) * 5 : 0; break;
-    case 'taunt': case 'victory': sheet = S.punch; cols = 6; row = 2; col = Math.floor(f.animT / 12) % 2 ? 5 : 4;
-      oy = -Math.abs(Math.sin(f.animT / 8)) * 14; break;
-    case 'thrown': row = 2; break;
-    case 'down': case 'pinned': lying = true; row = 2; break;
-    case 'getup': lying = f.t < 10; row = 2; if (!lying) sy = .7 + (f.t - 10) / 12 * .3; break;
-    case 'pinning': row = 2; sy = .62; oy = -18; break;
-    case 'climb': row = 0; col = Math.floor(f.animT / 6) % 9; break;
-    case 'perch': sheet = S.punch; cols = 6; row = 2; col = Math.floor(f.animT / 15) % 2 ? 5 : 4; break;
-    case 'dive': row = 2; break;
+    case 'walk': return grid(S.idle, 9, Math.floor(f.animT / 5) % 9, f.dirRow ?? rowF);
+    case 'run': return grid(S.run, 8, Math.floor(f.animT / 3) % 8, rowF);
+    case 'guard': return move('guard', face);
+    case 'strike': { const seq = f.combo === 2 ? PUNCH_SEQ.hay : PUNCH_SEQ.jab;
+      return grid(S.punch, 6, seq[Math.min(seq.length - 1, Math.floor(f.t / (f.dur / seq.length)))], rowF); }
+    case 'lariat': return f.t < 3 ? grid(S.punch, 6, 2, rowF) : move('lariat', face);
+    case 'stomp': return move(f.t < 10 ? 'stompUp' : 'stompDown', face);
+    case 'grab': return move(f.t < 3 ? 'shove' : 'grab', face);
+    case 'grabmiss': return move(f.t < 8 ? 'grab' : 'shove', face);
+    case 'lockup': return move(Math.floor(G.frame / 6 + f.side) % 5 === 0 ? 'grab' : 'lockup', face);
+    case 'throw': {
+      const R = G.thr; const p = R ? R.l.t / R.T.dur : 1;
+      if (!R) return move('slam', face);
+      if (R.type === 'suplex') return move(p < .3 ? 'lift' : 'bridge', face);
+      if (R.type === 'hiptoss') return move(p < .5 ? 'grab' : 'slam', face);
+      return move(p < .55 ? 'lift' : 'slam', face);
+    }
+    case 'thrown': {
+      // body travels from upright to flat; the signature move adds full spins
+      const R = G.thr, p = R ? Math.min(1, f.t / R.T.dur) : 1;
+      let rot = Math.PI / 2 * (1 - ease(p));
+      if (R && (R.type === 'slam' || R.type === 'sig')) rot = Math.PI / 2 * Math.max(0, 1 - p / .45);
+      if (R && R.type === 'sig') rot += Math.PI * 4 * ease(p);
+      return move('lie', -(f.predLie || 1), rot);
+    }
+    case 'hurt': return move(f.launched || f.stunLen > 20 ? (f.t < 10 ? 'flyback' : 'stagger') : (f.t < 8 ? 'hurt' : 'stagger'), face);
+    case 'rebound': return move(f.t < 8 ? 'flyback' : 'stagger', face);
+    case 'whipped': return grid(S.run, 8, Math.floor(f.animT / 3) % 8, rowF);
+    case 'dizzy': return move(Math.floor(f.animT / 18) % 2 ? 'stagger' : 'hurt', face);
+    case 'down': {
+      if (f.fellFrom !== 'thrown' && f.fellFrom !== 'dive' && !f.faceDown) {
+        if (f.t < 6) return move('flyback', lieMirror);
+        if (f.t < 12) return move('falling', lieMirror);
+      }
+      return move(f.faceDown ? 'lieFront' : (Math.floor(f.animT / 40) % 2 ? 'lie2' : 'lie'), lieMirror);
+    }
+    case 'pinned': return move(f.flash > 0 ? 'kickout' : 'lie', lieMirror);
+    case 'getup':
+      if (f.fromBridge) return move(f.t < 8 ? 'bridge' : 'kneel', -lieMirror);
+      if (f.faceDown) return move(f.t < 10 ? 'lieFront' : (f.t < 20 ? 'kneel' : 'crouch'), f.lieDir || 1);
+      return move(f.t < 8 ? lie : (f.t < 18 ? 'sit' : 'kneel'), lieMirror);
+    case 'pinning': return move('cover', face);
+    case 'climb': return f.t < 26 ? grid(S.idle, 9, Math.floor(f.animT / 5) % 9, 0) : move('climb', face);
+    case 'perch': return move(f.t < 30 || Math.floor(f.animT / 14) % 2 ? 'crouch' : 'flex2', face);
+    case 'dive': return move('dive', face);
+    case 'taunt': case 'victory': {
+      const k = Math.floor(f.animT / 14) % 4;
+      return k < 2 ? move(k ? 'flex2' : 'flex', face) : grid(S.punch, 6, k === 2 ? 4 : 5, 2);
+    }
+    case 'idle': default: return grid(S.idle, 9, 0, rowF);
   }
-  // ground shadow when airborne
-  if (f.z > 4) {
+}
+
+// --- per-fighter animation state (springs, trails, hops) updated once per sim tick
+function animUpdate(f) {
+  const a = f.anim || (f.anim = { sq: 0, sqV: 0, lean: 0, trail: [], last: '', hop: 0 });
+  if (f.state !== a.last) {
+    if (f.state === 'hurt' || f.state === 'dizzy') a.sqV += .16;
+    if (f.state === 'strike' || f.state === 'lariat') a.sqV -= .1;
+    if (f.state === 'down' && f.fellFrom === 'thrown') a.sqV += .22;
+    a.last = f.state;
+  }
+  if (f.state === 'strike' && f.t === f.act[0]) a.sqV += .14;
+  if (f.state === 'down' && f.t === 12 && f.fellFrom !== 'thrown') a.sqV += .2;
+  a.sqV += -a.sq * .3; a.sqV *= .74; a.sq += a.sqV;
+  // lean into motion
+  let lean = 0;
+  if (f.state === 'run' || f.state === 'whipped') lean = sign(f.vx || f.face) * .14;
+  else if (f.state === 'walk') lean = clamp(f.vx * .01, -.06, .06);
+  else if (f.state === 'dizzy') lean = Math.sin(f.animT / 9) * .12;
+  else if (f.state === 'lockup' && G.lock) { const L = G.lock, me = L.a === f ? 1 : -1; lean = f.face * clamp(L.m * me / 100, -1, 1) * .12; }
+  a.lean += (lean - a.lean) * .25;
+  // hop/bounce heights
+  a.hop = 0;
+  if (f.state === 'down' && f.fellFrom !== 'dive') {
+    const t = f.t - (f.fellFrom === 'thrown' ? 0 : 12);
+    if (f.fellFrom !== 'thrown' && f.t < 12) a.hop = Math.sin(Math.PI * f.t / 12) * 46;
+    else if (t >= 0 && t < 10) a.hop = Math.sin(Math.PI * t / 10) * 16;
+  }
+  if (f.state === 'taunt' || f.state === 'victory') a.hop = Math.abs(Math.sin(f.animT / 9)) * 16;
+  if (f.state === 'stomp' && f.t < 10) a.hop = Math.sin(Math.PI * f.t / 10) * 14;
+  if (f.state === 'walk') a.hop = Math.abs(Math.sin(f.animT / 5 * Math.PI / 1.8)) * 3;
+  if (f.state === 'run' && f.animT % 9 === 0) G.parts.push({ x: f.x - f.face * 20, y: f.y - 4, vx: -f.face * rand(.5, 2), vy: rand(-1.5, -.3), life: 22, t: 0, color: '#e9e2cf', size: rand(8, 14), g: -.02, fade: true });
+  // afterimage trail for fast moves
+  const fast = ['run', 'lariat', 'dive', 'thrown', 'whipped', 'rebound'].includes(f.state) || (f.state === 'hurt' && f.launched);
+  if (fast) { a.trail.push({ x: f.x, y: f.y, z: f.z, pose: poseFor(f), lean: a.lean }); if (a.trail.length > 10) a.trail.shift(); }
+  else if (a.trail.length) a.trail.shift();
+}
+
+function drawPose(f, pose, x, y, z, lean, alpha, tint) {
+  const a = f.anim || { sq: 0, hop: 0 };
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.translate(Math.round(x), Math.round(y - z - (a.hop || 0)));
+  if (lean) { ctx.translate(0, -FOOT * .1); ctx.rotate(lean); ctx.translate(0, FOOT * .1); }
+  const sq = clamp(a.sq || 0, -.25, .25);
+  ctx.scale(1 + sq, 1 - sq);
+  const paint = () => {
+    if (pose.move) {
+      const sh = f.sheets.moves; if (!sh) return;
+      const i = MV[pose.move], cs = 96 * SC * (FRAME / 64);
+      ctx.save(); ctx.scale(pose.mirror || 1, 1);
+      if (pose.rot) { ctx.translate(0, -10 * SC); ctx.rotate(pose.rot); ctx.translate(0, 10 * SC); }
+      ctx.drawImage(sh, i * 96, 0, 96, 96, -48 * SC, -88 * SC, cs, cs);
+      ctx.restore();
+    } else {
+      const fw = pose.sheet.width / pose.cols, fh = pose.sheet.height / 4;
+      ctx.drawImage(pose.sheet, pose.col * fw, pose.row * fh, fw, fh, -SPR / 2, -FOOT, SPR, SPR);
+    }
+  };
+  paint();
+  if (tint) { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = alpha * tint; paint(); paint(); }
+  ctx.restore();
+}
+function isLying(f) { return ['down', 'pinned'].includes(f.state) || (f.state === 'getup' && f.t < 8); }
+
+function drawFighter(f) {
+  if (!f.sheets.idle) return;
+  const a = f.anim || animUpdate(f) || f.anim;
+  const pose = poseFor(f);
+  const lying = isLying(f) || f.state === 'thrown' || f.state === 'dive';
+  // floor shadow (sprites have theirs stripped so this works in every pose)
+  if (f.sheets.clean) {
+    const h = f.z + (a.hop || 0), k = 1 / (1 + h / 260);
+    ctx.fillStyle = `rgba(0,0,0,${.32 * k})`; ctx.beginPath();
+    ctx.ellipse(f.x, f.y - 2, (lying ? 92 : 50) * k, 15 * k, 0, 0, Math.PI * 2); ctx.fill();
+  } else if (f.z > 4) {
     ctx.fillStyle = 'rgba(0,0,0,.28)'; ctx.beginPath(); ctx.ellipse(f.x, f.y - 6, 50 * (1 - f.z / 600), 14, 0, 0, Math.PI * 2); ctx.fill();
   }
-  ctx.save();
-  ctx.translate(Math.round(f.x + ox), Math.round(f.y - f.z + oy));
-  if (lying) {
-    ctx.translate(0, -26); ctx.rotate((f.lieDir || 1) * Math.PI / 2); ctx.translate(0, FOOT / 2);
-  } else if (rot) { ctx.translate(0, -FOOT / 2); ctx.rotate(rot); ctx.translate(0, FOOT / 2); }
-  if (f.state === 'guard') { ctx.globalAlpha = 1; }
-  if (f.invuln > 0 && Math.floor(f.invuln / 3) % 2) ctx.globalAlpha = .55;
-  drawFrame(sheet, cols, col, row, sx, sy);
-  if (f.flash > 0) {
-    ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = .55 * (f.flash / 10);
-    drawFrame(sheet, cols, col, row, sx, sy); drawFrame(sheet, cols, col, row, sx, sy);
+  // afterimages
+  a.trail.forEach((tr, i) => { if (i % 2 === 0) drawPose(f, tr.pose, tr.x, tr.y, tr.z, tr.lean, .08 + .22 * i / a.trail.length); });
+  // body
+  let ox = 0;
+  if (f.state === 'hurt' && f.t < 6) ox = Math.sin(f.t * 3) * 6;
+  if (f.state === 'lockup') ox = Math.sin(G.frame * 1.3 + f.side) * 3;
+  const blink = f.invuln > 0 && Math.floor(f.invuln / 3) % 2;
+  drawPose(f, pose, f.x + ox, f.y, f.z, a.lean, blink ? .5 : 1, f.flash > 0 ? .55 * f.flash / 10 : 0);
+  // fist smear on strikes / lariat speed lines
+  if (f.state === 'strike' && f.t >= f.act[0] - 1 && f.t <= f.act[1] + 2) {
+    const k = 1 - (f.t - f.act[0] + 1) / (f.act[1] - f.act[0] + 4), hx = f.x + f.face * 70, hy = f.y - FOOT * .7;
+    ctx.save(); ctx.strokeStyle = `rgba(255,255,255,${.75 * k})`; ctx.lineWidth = f.combo === 2 ? 14 : 9; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.arc(f.x + f.face * 10, hy + 10, 70, f.face > 0 ? -0.7 : Math.PI - 0.1, f.face > 0 ? 0.1 : Math.PI + 0.7); ctx.stroke(); ctx.restore();
+    if (f.combo === 2) drawStar(hx + f.face * 30, hy, 18 * k + 4, `rgba(255,225,77,${k})`);
   }
-  ctx.restore();
+  if (f.state === 'lariat' && f.t < 20) {
+    ctx.save(); ctx.strokeStyle = 'rgba(255,255,255,.5)'; ctx.lineWidth = 4;
+    for (let i = 0; i < 4; i++) { const yy = f.y - 60 - i * 34 - (i * 7 + G.frame * 3) % 9; ctx.beginPath(); ctx.moveTo(f.x - f.face * 70, yy); ctx.lineTo(f.x - f.face * (150 + i * 20), yy); ctx.stroke(); }
+    ctx.restore();
+  }
   // overlays
   if (f.state === 'guard') {
     ctx.save(); ctx.strokeStyle = G.frame - f.guardAt <= 10 ? '#ffffff' : 'rgba(59,216,255,.85)'; ctx.lineWidth = 8;
     ctx.beginPath(); ctx.arc(f.x + f.face * 10, f.y - 100, 78, f.face > 0 ? -1 : Math.PI - 1, f.face > 0 ? 1 : Math.PI + 1); ctx.stroke(); ctx.restore();
   }
-  if (f.state === 'dizzy') {
-    for (let i = 0; i < 3; i++) { const a = G.frame / 8 + i * 2.1;
-      drawStar(f.x + Math.cos(a) * 46, f.y - 190 + Math.sin(a) * 12, 10, '#ffe14d'); }
+  if (f.state === 'dizzy' || (f.state === 'down' && f.hp < 25 && f.t > 20)) {
+    const hx = f.state === 'down' ? f.x + (f.faceDown ? 1 : 1) * (f.lieDir || 1) * 70 : f.x, hy = f.state === 'down' ? f.y - 40 : f.y - FOOT - 6;
+    for (let i = 0; i < 3; i++) { const an = G.frame / 8 + i * 2.1; drawStar(hx + Math.cos(an) * 40, hy + Math.sin(an) * 10, 10, '#ffe14d'); }
   }
   if (f.mom >= 100 && !lying && G.frame % 20 < 12) {
-    ctx.save(); ctx.globalCompositeOperation = 'lighter'; const g = ctx.createRadialGradient(f.x, f.y - 90, 10, f.x, f.y - 90, 120);
-    g.addColorStop(0, 'rgba(255,90,40,.35)'); g.addColorStop(1, 'rgba(255,90,40,0)'); ctx.fillStyle = g; ctx.fillRect(f.x - 120, f.y - 210, 240, 240); ctx.restore();
+    ctx.save(); ctx.globalCompositeOperation = 'lighter'; const g = ctx.createRadialGradient(f.x, f.y - 90, 10, f.x, f.y - 90, 130);
+    g.addColorStop(0, 'rgba(255,90,40,.38)'); g.addColorStop(1, 'rgba(255,90,40,0)'); ctx.fillStyle = g; ctx.fillRect(f.x - 130, f.y - 220, 260, 260); ctx.restore();
   }
-  // P1 / P2 marker
-  if (!lying && f.state !== 'thrown' && f.state !== 'dive') {
-    const tag = G.mode === 'versus' ? 'P' + (f.side + 1) : (f.ai ? 'CPU' : 'P1');
-    ctx.font = '16px "Press Start 2P", monospace'; ctx.textAlign = 'center';
-    ctx.fillStyle = '#000'; ctx.fillText(tag, f.x + 2, f.y - f.z - FOOT - 10);
-    ctx.fillStyle = f.side === 0 ? '#3bd8ff' : '#ff3b5c'; ctx.fillText(tag, f.x, f.y - f.z - FOOT - 12);
+  if (!lying) {
+    const tag = G.mode === 'versus' ? 'P' + (f.side + 1) : (f.ai ? 'CPU' : 'P1'), ty = f.y - f.z - (a.hop || 0) - FOOT - 14;
+    ctx.font = '16px "Press Start 2P", monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = '#000'; ctx.fillText(tag, f.x + 2, ty + 2);
+    ctx.fillStyle = f.side === 0 ? '#3bd8ff' : '#ff3b5c'; ctx.fillText(tag, f.x, ty);
+    // little pointer
+    ctx.beginPath(); ctx.moveTo(f.x - 7, ty + 6); ctx.lineTo(f.x + 7, ty + 6); ctx.lineTo(f.x, ty + 14); ctx.fill();
   }
 }
 function drawStar(x, y, r, c) {
   ctx.fillStyle = c; ctx.beginPath();
   for (let i = 0; i < 10; i++) { const a = i * Math.PI / 5 - Math.PI / 2, rr = i % 2 ? r * .45 : r; ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); }
   ctx.fill();
+}
+let lightCache = null;
+function drawLighting() {
+  if (!lightCache) {
+    lightCache = document.createElement('canvas'); lightCache.width = W; lightCache.height = H; const c = lightCache.getContext('2d');
+    // arena dark at the edges, warm pool of light over the ring
+    let g = c.createRadialGradient(W / 2, 600, 260, W / 2, 600, 1150);
+    g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(.55, 'rgba(0,0,20,.12)'); g.addColorStop(1, 'rgba(0,0,25,.55)');
+    c.fillStyle = g; c.fillRect(0, 0, W, H);
+    c.globalCompositeOperation = 'lighter';
+    g = c.createRadialGradient(W / 2, 560, 40, W / 2, 560, 620);
+    g.addColorStop(0, 'rgba(255,240,200,.10)'); g.addColorStop(1, 'rgba(255,240,200,0)');
+    c.fillStyle = g; c.fillRect(0, 0, W, H);
+    // light beams from the rig
+    for (const bx of [520, 960, 1400]) {
+      const bg = c.createLinearGradient(0, 0, 0, 700); bg.addColorStop(0, 'rgba(255,255,230,.07)'); bg.addColorStop(1, 'rgba(255,255,230,0)');
+      c.fillStyle = bg; c.beginPath(); c.moveTo(bx - 30, 0); c.lineTo(bx + 30, 0); c.lineTo(bx + 260, 720); c.lineTo(bx - 260, 720); c.fill();
+    }
+  }
+  ctx.drawImage(lightCache, 0, 0);
+  // spotlight on the winner
+  if (G.state === 'over' && G.winner && G.overT > 20) {
+    const w = G.winner, k = Math.min(1, (G.overT - 20) / 40);
+    const g = ctx.createRadialGradient(w.x, w.y - 100, 90, w.x, w.y - 100, 420);
+    g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, `rgba(0,0,10,${.55 * k})`); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  }
 }
 function drawFrontRopes() {
   const wob = G.ropeWob, side = G.ropeWobSide;
@@ -1241,15 +1394,24 @@ function bar(x, y, w, h, v, max, col, ghost, flip, glow) {
   ctx.fillStyle = 'rgba(255,255,255,.25)'; ctx.fillRect(fx(v), y, w * clamp(v / max, 0, 1), h * .3);
   if (glow) { ctx.strokeStyle = G.frame % 16 < 8 ? '#fff' : '#ff3b5c'; ctx.lineWidth = 3; ctx.strokeRect(x - 2, y - 2, w + 4, h + 4); }
 }
+function drawPortrait(f, x, y, s, col) {
+  ctx.fillStyle = 'rgba(0,0,0,.75)'; ctx.fillRect(x - 4, y - 4, s + 8, s + 8);
+  const g = ctx.createLinearGradient(0, y, 0, y + s); g.addColorStop(0, '#2a2a5a'); g.addColorStop(1, '#0c0c1c'); ctx.fillStyle = g; ctx.fillRect(x, y, s, s);
+  const sh = f.sheets.idle; if (sh) { ctx.save(); ctx.beginPath(); ctx.rect(x, y, s, s); ctx.clip();
+    const hurt = f.flash > 0 ? 3 : 0; ctx.drawImage(sh, 14, 128 + 8, 36, 36, x + hurt, y, s, s); ctx.restore(); }
+  if (f.flash > 0) { ctx.fillStyle = 'rgba(255,60,60,.35)'; ctx.fillRect(x, y, s, s); }
+  ctx.strokeStyle = col; ctx.lineWidth = 4; ctx.strokeRect(x - 2, y - 2, s + 4, s + 4);
+}
 function hpColor(r) { return r > .5 ? '#3bff6e' : r > .25 ? '#ffe14d' : '#ff3b5c'; }
 function text(t, x, y, size, col, align = 'center', stroke = 6) {
   ctx.font = `${size}px "Press Start 2P", monospace`; ctx.textAlign = align; ctx.textBaseline = 'middle';
   ctx.lineWidth = stroke; ctx.strokeStyle = '#000'; ctx.lineJoin = 'round'; ctx.strokeText(t, x, y); ctx.fillStyle = col; ctx.fillText(t, x, y);
 }
 function drawHUD() {
-  const [a, b] = G.f, BW = 640;
+  const [a, b] = G.f, BW = 560;
   for (const f of [a, b]) {
-    const L = f.side === 0, x = L ? 40 : W - 40 - BW;
+    const L = f.side === 0, x = L ? 150 : W - 150 - BW;
+    drawPortrait(f, L ? 36 : W - 136, 24, 100, L ? '#3bd8ff' : '#ff3b5c');
     text(f.name, L ? x : x + BW, 40, 24, L ? '#3bd8ff' : '#ff3b5c', L ? 'left' : 'right');
     bar(x, 64, BW, 34, f.hp, f.maxHp, hpColor(f.hp / f.maxHp), f.ghost, !L);
     bar(L ? x : x + BW - 420, 110, 420, 12, f.sta, f.maxSta, '#3bd8ff', null, !L);
@@ -1303,7 +1465,15 @@ function render() {
   }
   const sx = G.shake ? rand(-G.shake, G.shake) : 0, sy = G.shake ? rand(-G.shake, G.shake) : 0;
   ctx.setTransform(1, 0, 0, 1, sx, sy);
-  if (IMG.ring) ctx.drawImage(IMG.ring, 0, 0, W, H);
+  if (IMG.ring) {
+    ctx.drawImage(IMG.ring, 0, 0, W, H);
+    // the crowd bobs in columns; harder when the hype meter is high
+    const amp = 1.5 + G.hype * .1;
+    for (let i = 0, cw = 80; i * cw < W; i++) {
+      const off = Math.max(0, Math.sin(G.frame * (.18 + G.hype / 900) + i * 1.9)) * amp * (.6 + .4 * Math.sin(i * 3.7));
+      if (off > .6) ctx.drawImage(IMG.ring, i * cw, 0, cw, 232, i * cw, -off, cw, 232);
+    }
+  }
   // crowd camera flashes
   for (const fl of G.flashes) { ctx.fillStyle = `rgba(255,255,255,${1 - fl.t / 6})`; ctx.beginPath(); ctx.arc(fl.x, fl.y, 10 - fl.t, 0, Math.PI * 2); ctx.fill(); }
   drawSideRopeWobble();
@@ -1311,8 +1481,11 @@ function render() {
   const list = [...G.f].sort((p, q) => (p.y + (p.state === 'pinning' ? 1 : 0) + (p.state === 'thrown' || p.state === 'dive' ? 2 : 0)) - (q.y + (q.state === 'pinning' ? 1 : 0) + (q.state === 'thrown' || q.state === 'dive' ? 2 : 0)));
   for (const f of list) drawFighter(f);
   drawFrontRopes();
+  drawLighting();
   // particles
   for (const p of G.parts) {
+    if (p.ring) { const k = p.t / p.life; ctx.globalAlpha = 1 - k; ctx.strokeStyle = p.color; ctx.lineWidth = 10 * (1 - k) + 2;
+      ctx.beginPath(); ctx.ellipse(p.x, p.y, p.size * (.3 + k), p.size * (.3 + k) * .8, 0, 0, Math.PI * 2); ctx.stroke(); continue; }
     ctx.globalAlpha = p.fade ? (1 - p.t / p.life) * .7 : 1 - p.t / p.life; ctx.fillStyle = p.color;
     const s = p.size * (p.fade ? (1 + p.t / p.life) : (1 - p.t / p.life * .5)); ctx.fillRect(p.x - s / 2, p.y - s / 2, s, s);
   }
@@ -1505,7 +1678,7 @@ function showResults() {
   requestAnimationFrame(loop);
 })();
 // handy for debugging from the console
-window.RR = { G, ROSTER, save, tick, aiIntent, setupMatch, PLAYER_DEF };
+window.RR = { G, ROSTER, save, tick, aiIntent, setupMatch, PLAYER_DEF, startThrow, knockDown, startPin, startClimb, nearestCorner, startLariat };
 </script>
 </body>
 </html>
