@@ -1222,8 +1222,12 @@ function tick() {
 }
 function contact(a, b) {
   const dx = b.x - a.x, adx = Math.abs(dx), ady = Math.abs(b.y - a.y);
+  // a tie-up needs you to be chest to chest and keep walking in for a moment;
+  // anywhere further out (punch and kick range) nothing happens on its own
+  const pushing = (f, o) => f.state === 'walk' && sign(f.vx) === sign(o.x - f.x) && Math.abs(f.vx) > .5;
+  for (const [f, o] of [[a, b], [b, a]]) f.pushT = adx <= 86 && ady <= 30 && pushing(f, o) ? (f.pushT || 0) + 1 : 0;
   if (adx > 104 || ady > 30) return;
-  const toward = (f, o) => f.state === 'walk' && sign(f.vx) === sign(o.x - f.x) && Math.abs(f.vx) > .5;
+  const toward = (f, o) => (f.pushT || 0) >= 9;
   for (const [f, o] of [[a, b], [b, a]]) {
     if (f.state === 'run' && sign(o.x - f.x) === f.runDir && ['idle', 'walk', 'dizzy', 'hurt'].includes(o.state) && o.invuln <= 0) {
       f.runDir = 0; f.setState('idle');

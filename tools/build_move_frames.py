@@ -89,7 +89,8 @@ def rot_point(pt, pivot, deg):
 
 def stamp(canvas, part, pivot, deg, dest):
     """Paste `part` rotated `deg` clockwise about `pivot` so the pivot lands on `dest`."""
-    big = part.resize((64 * UP, 64 * UP), Image.NEAREST)
+    pw, ph = part.size
+    big = part.resize((pw * UP, ph * UP), Image.NEAREST)
     pad = Image.new('RGBA', (64 * UP * 3, 64 * UP * 3), (0, 0, 0, 0))
     pad.paste(big, (64 * UP, 64 * UP))
     c = ((pivot[0] + 64 + .5) * UP, (pivot[1] + 64 + .5) * UP)
@@ -105,7 +106,23 @@ def stamp(canvas, part, pivot, deg, dest):
     canvas.paste(small, (ox, oy), small)
 
 
-def pose(p, root=(48, 78), torso=0, head=0, armN=0, armF=0, legB=0, legF=0, legs_first=True):
+def stretch(part, pivot, k):
+    """Lengthen a limb by k along its own (vertical) axis, keeping the joint end fixed."""
+    if k == 1:
+        return part
+    H = 96  # taller canvas so the lengthened limb isn't clipped
+    out = Image.new('RGBA', (64, H), (0, 0, 0, 0))
+    s, d = part.load(), out.load()
+    for y in range(H):
+        sy = int(pivot[1] + (y - pivot[1]) / k)
+        if 0 <= sy < 64:
+            for x in range(64):
+                if s[x, sy][3]:
+                    d[x, y] = s[x, sy]
+    return out
+
+
+def pose(p, root=(48, 78), torso=0, head=0, armN=0, armF=0, legB=0, legF=0, legs_first=True, legFLen=1):
     """Compose one frame. torso/head: lean, + = forward. Limbs are absolute, 0 = hanging down,
     negative swings forward (toward +x)."""
     cv = Image.new('RGBA', (CELL, CELL), (0, 0, 0, 0))
@@ -113,7 +130,15 @@ def pose(p, root=(48, 78), torso=0, head=0, armN=0, armF=0, legB=0, legF=0, legs
     neck, shoulder, hb, hf = (to_world(q) for q in (NECK, SHOULDER, HIP_B, HIP_F))
     stamp(cv, p['armFar'], SHOULDER, armF, (shoulder[0] + 3, shoulder[1]))
     stamp(cv, p['legB'], HIP_B, legB, hb)
-    stamp(cv, p['legF'], HIP_F, legF, hf)
+    if legFLen > 1:
+        # the source leg is mostly boot, so draw a proper thigh/shin from hip to boot first
+        from PIL import ImageDraw
+        d = ImageDraw.Draw(cv)
+        end = rot_point((hf[0], hf[1] + 10 * legFLen - 4), hf, legF)
+        d.line([hf, end], fill=(120, 52, 46, 255), width=8)
+        d.line([hf, end], fill=(228, 164, 124, 255), width=6)
+        d.line([(hf[0], hf[1] - 1), (end[0], end[1] - 1)], fill=(249, 213, 186, 255), width=3)
+    stamp(cv, stretch(p['legF'], HIP_F, legFLen), HIP_F, legF, hf)
     stamp(cv, p['torso'], HIP, torso, root)
     stamp(cv, p['head'], NECK, torso + head, neck)
     stamp(cv, p['arm'], SHOULDER, armN, shoulder)
@@ -149,8 +174,8 @@ POSES = [
     ('climb',      dict(torso=-4, head=-6, armN=-170, armF=-150, legB=10, legF=-60)),
     ('shove',      dict(torso=-12, head=-10, armN=-60, armF=-75, legB=-8, legF=10)),
     # kick: knee chambered, then leg snapped out high; head-butt; leaning back into the ropes
-    ('kneeUp',     dict(torso=-6, head=0, armN=-40, armF=-20, legB=4, legF=-78)),
-    ('kickOut',    dict(root=(46, 78), torso=-22, head=-6, armN=-20, armF=35, legB=10, legF=-112)),
+    ('kneeUp',     dict(torso=-10, head=-2, armN=-55, armF=-30, legB=6, legF=-88, legFLen=1.15)),
+    ('kickOut',    dict(root=(44, 78), torso=-34, head=-10, armN=55, armF=80, legB=14, legF=-98, legFLen=2.1)),
     ('headbutt',   dict(torso=34, head=18, armN=-70, armF=-85, legB=22, legF=-20)),
     ('ropeLean',   dict(torso=-26, head=-14, armN=45, armF=60, legB=-14, legF=-26)),
 ]
