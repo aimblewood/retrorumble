@@ -470,13 +470,17 @@ function getPads() {
   const out = [];
   for (const p of raw) {
     let info = padInfo.get(p.index);
-    if (!info || info.id !== p.id) { info = { id: p.id, rest: Array.from(p.axes), active: false }; padInfo.set(p.index, info); }
+    if (!info || info.id !== p.id) {
+      // buttons already held when the device appears are treated as stuck until they are released
+      info = { id: p.id, rest: Array.from(p.axes), stuck: p.buttons.map(b => !!(b && b.pressed)), active: false }; padInfo.set(p.index, info);
+    }
+    p.buttons.forEach((b, i) => { if (info.stuck[i] && !(b && b.pressed)) info.stuck[i] = false; });
     if (!info.active) {
-      const pressed = p.buttons.some(b => b && b.pressed);
+      const pressed = p.buttons.some((b, i) => b && b.pressed && !info.stuck[i]);
       const moved = p.axes.some((v, i) => Math.abs(v - (info.rest[i] || 0)) > .6);
       if (pressed || moved) info.active = true; else continue;
     }
-    out.push({ buttons: p.buttons, axes: Array.from(p.axes, (v, i) => Math.abs(info.rest[i] || 0) > .3 ? 0 : v), index: p.index, connected: true });
+    out.push({ buttons: p.buttons.map((b, i) => info.stuck[i] ? { pressed: false, value: 0 } : b), axes: Array.from(p.axes, (v, i) => Math.abs(info.rest[i] || 0) > .3 ? 0 : v), index: p.index, connected: true });
   }
   return out;
 }
@@ -1628,7 +1632,7 @@ function card(def, opts = {}) {
 }
 function showLadder() {
   const c = save.career, box = document.getElementById('ladderCards'); box.innerHTML = '';
-  box.appendChild(card({ ...PLAYER_DEF, stats: c.stats }, { label: 'YOU' }));
+  box.appendChild(card({ ...PLAYER_DEF, stats: c.stats }, { label: 'YOU', locked: true }));
   ROSTER.forEach((d, i) => {
     const el = card(d, { beaten: i < c.stage, locked: true, label: i < c.stage ? 'DEFEATED' : (i === c.stage ? '▶ NEXT' : d.title) });
     if (i === c.stage) el.style.borderColor = '#ffe14d';
